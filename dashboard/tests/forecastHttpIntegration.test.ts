@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { emptyForecast, readForecastUpdate, type ForecastScope } from '../src/forecastData.ts'
+import { emptyForecast, matchActuals, readForecastUpdate, type ForecastScope } from '../src/forecastData.ts'
 
 const dashboardRoot = fileURLToPath(new URL('..', import.meta.url))
 const tmpParent = join(dashboardRoot, 'node_modules', '.tmp')
@@ -251,5 +251,121 @@ test('only-legacy contract-fixture HTTP page renders empty state without guessin
     assert.match(html, /비교할 예측 데이터가 없습니다/)
     assert.doesNotMatch(html, /<svg/)
     assert.ok(!html.includes('legacy-v0'))
+  })
+})
+
+test('PR #51 and #34 response format matches same-timestamp observations and predictions across UTC formats', async () => {
+  const now = Date.parse('2026-11-19T12:00:00Z')
+  const scope: ForecastScope = { machineId: '11111111-1111-1111-1111-111111111111', sensorId: 'cpu/package/temp', unit: 'Cel', hours: 1 }
+
+  await withServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    res.setHeader('Content-Type', 'application/json')
+    res.setHeader('Cache-Control', 'no-store')
+    if (url.pathname === `/v1/machines/${scope.machineId}/predictions`) {
+      // PR #34 (10s UTC slots, target_at = generated_at + 60s) + PR #51 (creation-time unit)
+      res.end(JSON.stringify({
+        items: [
+          {
+            target_at: '2026-11-19T11:59:40+00:00',
+            generated_at: '2026-11-19T11:58:40+00:00',
+            value: 52.25,
+            unit: 'Cel',
+            model_version: 'temperature-v2',
+            status: 'ok',
+            reason: null,
+          },
+          {
+            target_at: '2026-11-19T11:59:50+00:00',
+            generated_at: '2026-11-19T11:58:50+00:00',
+            value: 53.0,
+            unit: 'Cel',
+            model_version: 'builtin:persistence:v1',
+            status: 'fallback',
+            reason: 'no_active_model',
+          },
+          {
+            target_at: '2026-11-19T12:00:00+00:00',
+            generated_at: '2026-11-19T11:59:00+00:00',
+            value: 54.0,
+            unit: 'Cel',
+            model_version: 'temperature-v2',
+            status: 'ok',
+            reason: null,
+          },
+          {
+            target_at: '2026-11-19T12:00:10+00:00',
+            generated_at: '2026-11-19T11:59:10+00:00',
+            value: 54.5,
+            unit: 'Cel',
+            model_version: 'temperature-v2',
+            status: 'ok',
+            reason: null,
+          },
+        ],
+        truncated: false,
+      }))
+      return
+    }
+    if (url.pathname === `/v1/dashboard/machines/${scope.machineId}/sensors/${encodeURIComponent(scope.sensorId)}/history`) {
+      res.end(JSON.stringify({
+        machineId: scope.machineId,
+        sensorId: scope.sensorId,
+        unit: scope.unit,
+        resolution: 'raw',
+        nextCursor: 'cursor-pr51-34-match',
+        aggregationUpdatedAt: '2026-11-19T12:00:00Z',
+        aggregationPending: false,
+        points: [
+          // Earlier observation before target_at must not be substituted
+          { lastObservedAt: '2026-11-19T11:59:39.999Z', receivedAt: '2026-11-19T11:59:40Z', value: 40.0, quality: 'ok' },
+          // Exact same UTC instant expressed with Z (matches +00:00 target_at)
+          { lastObservedAt: '2026-11-19T11:59:40Z', receivedAt: '2026-11-19T11:59:40.500Z', value: 51.75, quality: 'ok' },
+          // Observation at +0.25s within [target_at, target_at + 1s) window
+          { lastObservedAt: '2026-11-19T11:59:50.250000+00:00', receivedAt: '2026-11-19T11:59:51+00:00', value: 52.5, quality: 'ok' },
+          // No observation at 12:00:00 -> should remain missing
+        ],
+      }))
+      return
+    }
+    res.statusCode = 404
+    res.end(JSON.stringify({ error: { code: 'NOT_FOUND' } }))
+  }, async (baseUrl) => {
+    const data = await readForecastUpdate(fetch, baseUrl, scope, emptyForecast(scope), new AbortController().signal, now)
+    const comparisons = matchActuals(data.predictions, data.actuals, now)
+    assert.equal(comparisons.length, 4)
+
+    // 11:59:40: exact UTC instant match (Z vs +00:00), earlier 11:59:39.999Z ignored
+    assert.equal(comparisons[0].state, 'ok')
+    assert.equal(comparisons[0].prediction.value, 52.25)
+    assert.equal(comparisons[0].actual?.value, 51.75)
+    assert.equal(comparisons[0].actual?.observedAt, '2026-11-19T11:59:40Z')
+
+    // 11:59:50: matched within 1s window with microsecond precision
+    assert.equal(comparisons[1].state, 'ok')
+    assert.equal(comparisons[1].prediction.status, 'fallback')
+    assert.equal(comparisons[1].actual?.value, 52.5)
+
+    // 12:00:00: no observation at target_at -> missing
+    assert.equal(comparisons[2].state, 'missing')
+    assert.equal(comparisons[2].actual, null)
+
+    // 12:00:10: future target_at -> future
+    assert.equal(comparisons[3].state, 'future')
+    assert.equal(comparisons[3].actual, null)
+
+    const html = renderToStaticMarkup(React.createElement(Chart, {
+      data,
+      busy: false,
+      error: null,
+      unsupported: false,
+      label: 'CPU 온도',
+      unit: scope.unit,
+      hours: scope.hours,
+      onHoursChange: () => {},
+      now,
+    }))
+    assert.ok(html.includes('52.25 Cel'))
+    assert.ok(html.includes('51.75 Cel'))
   })
 })
