@@ -32,6 +32,24 @@
     "overall_improvement_fraction": 0.7924914235751414,
     "unit_tests": 47, "failures": 0, "skipped": 1
   },
+  "cross_review": {
+    "demo_checked_commit": "028f75b",
+    "demo_started_at_utc": "2026-12-03T12:16:54.2153582Z",
+    "demo_finished_at_utc": "2026-12-03T12:19:22.6535531Z",
+    "input_sha256_matches_readme": true,
+    "model_json_matches_expected_bytes": true,
+    "comparison_md_matches_expected_bytes": true,
+    "evaluation_matches_except_generated_at_environment": true,
+    "baseline_matches_except_generated_at": true,
+    "only_demo_machine_id": "demo-pc",
+    "unit_tests_checked_commit": "f92dc72",
+    "unit_tests_started_at_utc": "2026-12-03T12:19:52.3689453Z",
+    "unit_tests_finished_at_utc": "2026-12-03T12:20:01.0572526Z",
+    "unit_tests_passed": 46,
+    "unit_tests_failed": 0,
+    "unit_tests_skipped": 1,
+    "compile": true
+  },
   "passed": true,
   "tuning_history": "alpha fixed at 1.0; baseline chosen on validation only; demo dropout pattern changed once (random 0.2% -> 60 s every 12 h) to exercise the training path; no model setting chosen from demo test scores",
   "wording_check": "grep for 발열량/열량/전체 소비전력 in docs/s5-06*: only negating statements"
