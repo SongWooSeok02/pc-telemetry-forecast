@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BrowserSession, checkBrowserSession, logoutBrowserSession } from '../src/browserSession.ts'
+import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck } from '../src/browserSession.ts'
+import { QueryScheduler } from '../src/queryScheduler.ts'
 
 const scope = 'a'.repeat(64)
 
@@ -61,4 +62,99 @@ test('401 requests stop; PC denial stays scoped and is not retried by the bounda
   await assert.rejects(session.request('/revoked'), { name: 'AbortError' })
   assert.deepEqual(reasons, ['signed-out'])
   assert.equal(fetch.mock.callCount(), 3)
+})
+
+test('same-scope session revalidation updates expiry deadline and aligns query scheduler timer', async (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const timers = new Map()
+  let nextTimerId = 1
+  const setTimer = (fn, ms) => {
+    const id = nextTimerId++
+    timers.set(id, { at: now + Math.max(0, ms), fn })
+    return id
+  }
+  const clearTimer = (id) => { timers.delete(id) }
+  const advanceTo = async (target) => {
+    while (true) {
+      let earliestId = null
+      let earliestAt = Infinity
+      for (const [id, entry] of timers.entries()) {
+        if (entry.at <= target && entry.at < earliestAt) {
+          earliestAt = entry.at
+          earliestId = id
+        }
+      }
+      if (earliestId === null) break
+      now = earliestAt
+      const entry = timers.get(earliestId)
+      timers.delete(earliestId)
+      entry.fn()
+      await new Promise((r) => setImmediate(r))
+    }
+    now = target
+  }
+
+  let serverExpiresIn = 30_000
+  t.mock.method(globalThis, 'fetch', (path) => {
+    if (path === '/v1/user/session') {
+      return Promise.resolve(Response.json({ scope, expires_in_ms: serverExpiresIn }))
+    }
+    return Promise.resolve(new Response(null, { status: 200 }))
+  })
+
+  // Initial check: deadline = 1000 + 30_000 = 31_000
+  const initial = await checkBrowserSession(new AbortController().signal)
+  assert.equal(initial.scope, scope)
+  assert.equal(initial.deadline, 31_000)
+
+  const ended = []
+  let queryRuns = 0
+  const scheduler = new QueryScheduler({
+    now: () => now,
+    setTimeout: setTimer,
+    clearTimeout: clearTimer,
+  })
+  scheduler.setVisible(true)
+  const session = new BrowserSession(scope, (reason) => {
+    ended.push(reason)
+    scheduler.dispose()
+  })
+  scheduler.register('current:pc-1', async () => { queryRuns += 1 })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(queryRuns, 1)
+
+  let activeDeadline = initial.deadline
+  let expiryTimer = null
+  const scheduleExpiry = () => {
+    if (expiryTimer !== null) clearTimer(expiryTimer)
+    const remaining = activeDeadline - now
+    if (remaining <= 0) session.end('expired')
+    else expiryTimer = setTimer(() => scheduleExpiry(), remaining)
+  }
+  scheduleExpiry()
+
+  // Advance to 6_000 -> second query runs
+  await advanceTo(6_000)
+  assert.equal(queryRuns, 2)
+  assert.deepEqual(ended, [])
+
+  // Revalidate at 6_000: server shortens remaining TTL to 4_000ms (actual expiry at 10_000)
+  serverExpiresIn = 4_000
+  const rechecked = await checkBrowserSession(new AbortController().signal)
+  const decision = reconcileSessionCheck(session.scope, activeDeadline, rechecked, now)
+  assert.equal(decision.action, 'keep')
+  assert.equal(decision.changed, true)
+  assert.equal(decision.deadline, 10_000)
+  activeDeadline = decision.deadline
+  scheduleExpiry()
+
+  // Advance to 10_000 -> expiry fires BEFORE the 11_000 scheduled query, disposing scheduler
+  await advanceTo(10_000)
+  assert.deepEqual(ended, ['expired'])
+
+  // Advance past 11_000 and 20_000 -> no further queries fire after updated expiry
+  await advanceTo(20_000)
+  assert.equal(queryRuns, 2)
+  assert.equal(timers.size, 0)
 })
