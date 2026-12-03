@@ -45,7 +45,21 @@ export class BrowserSession {
   }
 }
 
-export async function checkBrowserSession(signal: AbortSignal) {
+export type SessionCheckResult = { reason: SessionEnd } | { scope: string; deadline: number; reason?: undefined }
+
+export function reconcileSessionCheck(
+  activeScope: string,
+  currentDeadline: number,
+  result: SessionCheckResult,
+  now = performance.now(),
+): { action: 'end'; reason: SessionEnd } | { action: 'keep'; deadline: number; changed: boolean } {
+  if (result.reason) return { action: 'end', reason: result.reason }
+  if (result.scope !== activeScope) return { action: 'end', reason: 'signed-out' }
+  if (result.deadline <= now) return { action: 'end', reason: 'expired' }
+  return { action: 'keep', deadline: result.deadline, changed: result.deadline !== currentDeadline }
+}
+
+export async function checkBrowserSession(signal: AbortSignal): Promise<SessionCheckResult> {
   const started = performance.now()
   const response = await fetch('/v1/user/session', {
     signal, cache: 'no-store', credentials: 'same-origin', redirect: 'error',

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Dashboard from './App'
-import { BrowserSession, checkBrowserSession, logoutBrowserSession, type SessionEnd } from './browserSession'
+import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck, type SessionEnd } from './browserSession'
 
 type State = { kind: 'checking' | 'error' | 'signing-out' | 'logout-pending' } |
   { kind: 'active'; session: BrowserSession; deadline: number } | { kind: SessionEnd }
@@ -65,8 +65,16 @@ export default function SessionGate() {
       checking = true
       try {
         const result = await checkBrowserSession(AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]))
-        if (!controller.signal.aborted && (result.reason || result.scope !== active.scope)) {
-          active.end(result.reason ?? 'signed-out')
+        if (controller.signal.aborted) return
+        const decision = reconcileSessionCheck(active.scope, deadline, result)
+        if (decision.action === 'end') {
+          active.end(decision.reason)
+        } else if (decision.changed) {
+          setState((current) =>
+            current.kind === 'active' && current.session === active
+              ? { ...current, deadline: decision.deadline }
+              : current,
+          )
         }
       } catch {
         // No authenticated data is kept when we cannot confirm the current session.

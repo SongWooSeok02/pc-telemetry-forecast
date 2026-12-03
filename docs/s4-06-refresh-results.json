@@ -503,8 +503,9 @@
   },
   "real72h": {
     "status": "pending",
+    "separatedFromVirtualSoak": true,
     "elapsedHours": 0,
-    "blocker": "S4-04 운영 빌드·테스트 계정·실제 PC/API 필요",
+    "blocker": "S4-04 운영 빌드·테스트 계정·실제 PC/API 필요 (72시간 가상 실행 결과와 별도 관리)",
     "owners": [
       "C",
       "S4-04 배포 담당",
@@ -512,5 +513,23 @@
       "B"
     ],
     "nextCheck": "운영 빌드와 스테이징 접근 준비 시점"
+  },
+  "releaseFollowUp": {
+    "webView2MinimizeFailures": [
+      {
+        "scenario": "수동 중 숨김·복원",
+        "surfaceRunIndex": 2,
+        "status": "fail",
+        "reproduction": "WebView2 157.0.4341.60에서 창 최소화 시 document=visible, hostVisible=null로 유지되어 진행 중 수동 요청이 취소되지 않음",
+        "followUpDoc": "docs/s4-06-refresh-validation.md#남은-확인"
+      },
+      {
+        "scenario": "숨김 중 주기 변경과 자동 복원",
+        "surfaceRunIndex": 2,
+        "status": "fail",
+        "reproduction": "WebView2 157.0.4341.60에서 창 최소화 중 자동 주기 변경 시 현재값 요청 1회 시작, 복원 직후 0회",
+        "followUpDoc": "docs/s4-06-refresh-validation.md#남은-확인"
+      }
+    ]
   }
 }
