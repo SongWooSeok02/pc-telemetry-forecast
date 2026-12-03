@@ -33,6 +33,24 @@
       "finalRunning": 0
     }
   },
+  "reviewValidation": {
+    "dashboardCommit": "5ecdebbc6288a84e260b57552ed99e66ff007234",
+    "startUtc": "2026-12-03T12:15:13.110Z",
+    "endUtc": "2026-12-03T12:15:22.137Z",
+    "node": "v26.13.0",
+    "vite": "6.4.6",
+    "bundle": "index-C1j9iccE.js",
+    "passedBySuite": {
+      "forecast": 21,
+      "scheduler": 34,
+      "history": 3,
+      "session": 5,
+      "observer": 2
+    },
+    "failed": 0,
+    "skipped": 0,
+    "build": "pass"
+  },
   "surfaceRuns": [
     {
       "beginUtc": "2026-11-20T16:53:07.206Z",
