@@ -11,6 +11,7 @@ import csv
 import hashlib
 import json
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -43,7 +44,8 @@ def parse_utc(value: str) -> datetime:
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
         raise ValueError(f"timestamp must be UTC: {value}")
-    if parsed.microsecond:
+    # fromisoformat truncates fractional seconds beyond six decimal places.
+    if parsed.microsecond or re.search(r"[.,][0-9]*[1-9]", value):
         raise ValueError(f"timestamp must align to the one-second cadence: {value}")
     return parsed.astimezone(timezone.utc).replace(microsecond=0)
 
