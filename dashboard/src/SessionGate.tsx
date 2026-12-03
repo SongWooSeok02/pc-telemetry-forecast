@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Dashboard from './App'
-import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck, type SessionEnd } from './browserSession'
+import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck, watchSessionExpiry, type SessionEnd } from './browserSession'
 
 type State = { kind: 'checking' | 'error' | 'signing-out' | 'logout-pending' } |
   { kind: 'active'; session: BrowserSession; deadline: number } | { kind: SessionEnd }
@@ -47,18 +47,17 @@ export default function SessionGate() {
   }, [attempt])
 
   const active = state.kind === 'active' ? state.session : null
-  const deadline = state.kind === 'active' ? state.deadline : 0
+  const initialDeadline = state.kind === 'active' ? state.deadline : 0
   useEffect(() => {
     if (!active) return
     const controller = new AbortController()
     let checking = false
-    let expiry: number
-    const expire = () => {
-      const remaining = deadline - performance.now()
-      if (remaining <= 0) active.end('expired')
-      else expiry = window.setTimeout(expire, Math.min(remaining, 2_147_483_647))
-    }
-    expire()
+    let deadline = initialDeadline
+    const expiry = watchSessionExpiry(deadline, () => active.end('expired'), {
+      now: () => performance.now(),
+      setTimeout: (callback, delay) => window.setTimeout(callback, delay),
+      clearTimeout: (timer) => window.clearTimeout(timer),
+    })
     const recheck = async () => {
       if (performance.now() >= deadline) { active.end('expired'); return }
       if (checking || document.hidden) return
@@ -70,11 +69,9 @@ export default function SessionGate() {
         if (decision.action === 'end') {
           active.end(decision.reason)
         } else if (decision.changed) {
-          setState((current) =>
-            current.kind === 'active' && current.session === active
-              ? { ...current, deadline: decision.deadline }
-              : current,
-          )
+          // Replace the old timer before it can fire while React commits an update.
+          deadline = decision.deadline
+          expiry.update(deadline)
         }
       } catch {
         // No authenticated data is kept when we cannot confirm the current session.
@@ -94,11 +91,11 @@ export default function SessionGate() {
     return () => {
       controller.abort()
       window.clearInterval(interval)
-      window.clearTimeout(expiry)
+      expiry.stop()
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('pagehide', onPageHide)
     }
-  }, [active, deadline])
+  }, [active, initialDeadline])
 
   const logout = async (scope: string) => {
     active?.stop()

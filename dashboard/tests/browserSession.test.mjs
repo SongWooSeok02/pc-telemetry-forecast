@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck } from '../src/browserSession.ts'
+import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck, watchSessionExpiry } from '../src/browserSession.ts'
 import { QueryScheduler } from '../src/queryScheduler.ts'
 
 const scope = 'a'.repeat(64)
@@ -64,7 +64,10 @@ test('401 requests stop; PC denial stays scoped and is not retried by the bounda
   assert.equal(fetch.mock.callCount(), 3)
 })
 
-test('same-scope session revalidation updates expiry deadline and aligns query scheduler timer', async (t) => {
+for (const { name, ttl, deadline, totalQueries } of [
+  { name: 'shorter', ttl: 4_000, deadline: 10_000, totalQueries: 2 },
+  { name: 'longer', ttl: 32_000, deadline: 38_000, totalQueries: 8 },
+]) test(`same-scope revalidation with a ${name} TTL replaces expiry and stops polling at the new deadline`, async (t) => {
   let now = 1000
   t.mock.method(performance, 'now', () => now)
   const timers = new Map()
@@ -124,37 +127,48 @@ test('same-scope session revalidation updates expiry deadline and aligns query s
   await new Promise((r) => setImmediate(r))
   assert.equal(queryRuns, 1)
 
-  let activeDeadline = initial.deadline
-  let expiryTimer = null
-  const scheduleExpiry = () => {
-    if (expiryTimer !== null) clearTimer(expiryTimer)
-    const remaining = activeDeadline - now
-    if (remaining <= 0) session.end('expired')
-    else expiryTimer = setTimer(() => scheduleExpiry(), remaining)
-  }
-  scheduleExpiry()
+  const expiry = watchSessionExpiry(initial.deadline, () => session.end('expired'), {
+    now: () => now, setTimeout: setTimer, clearTimeout: clearTimer,
+  })
 
   // Advance to 6_000 -> second query runs
   await advanceTo(6_000)
   assert.equal(queryRuns, 2)
   assert.deepEqual(ended, [])
 
-  // Revalidate at 6_000: server shortens remaining TTL to 4_000ms (actual expiry at 10_000)
-  serverExpiresIn = 4_000
+  serverExpiresIn = ttl
   const rechecked = await checkBrowserSession(new AbortController().signal)
-  const decision = reconcileSessionCheck(session.scope, activeDeadline, rechecked, now)
+  const decision = reconcileSessionCheck(session.scope, initial.deadline, rechecked, now)
   assert.equal(decision.action, 'keep')
   assert.equal(decision.changed, true)
-  assert.equal(decision.deadline, 10_000)
-  activeDeadline = decision.deadline
-  scheduleExpiry()
+  assert.equal(decision.deadline, deadline)
+  expiry.update(decision.deadline)
 
-  // Advance to 10_000 -> expiry fires BEFORE the 11_000 scheduled query, disposing scheduler
-  await advanceTo(10_000)
+  await advanceTo(deadline - 1)
+  assert.deepEqual(ended, [])
+  assert.equal(queryRuns, totalQueries)
+  await advanceTo(deadline)
   assert.deepEqual(ended, ['expired'])
 
-  // Advance past 11_000 and 20_000 -> no further queries fire after updated expiry
-  await advanceTo(20_000)
-  assert.equal(queryRuns, 2)
+  await advanceTo(deadline + 10_000)
+  assert.equal(queryRuns, totalQueries)
   assert.equal(timers.size, 0)
+})
+
+test('same-scope revalidation adopts a later or an earlier server deadline', () => {
+  const later = reconcileSessionCheck(scope, 31_000, { scope, deadline: 61_000 }, 6_000)
+  assert.deepEqual(later, { action: 'keep', deadline: 61_000, changed: true })
+  const earlier = reconcileSessionCheck(scope, 31_000, { scope, deadline: 10_000 }, 6_000)
+  assert.deepEqual(earlier, { action: 'keep', deadline: 10_000, changed: true })
+  const same = reconcileSessionCheck(scope, 31_000, { scope, deadline: 31_000 }, 6_000)
+  assert.deepEqual(same, { action: 'keep', deadline: 31_000, changed: false })
+})
+
+test('revalidation ends the session on past deadline, scope change or server reason', () => {
+  assert.deepEqual(reconcileSessionCheck(scope, 31_000, { scope, deadline: 6_000 }, 6_000),
+    { action: 'end', reason: 'expired' })
+  assert.deepEqual(reconcileSessionCheck(scope, 31_000, { scope: 'b'.repeat(64), deadline: 61_000 }, 6_000),
+    { action: 'end', reason: 'signed-out' })
+  assert.deepEqual(reconcileSessionCheck(scope, 31_000, { reason: 'expired' }, 6_000),
+    { action: 'end', reason: 'expired' })
 })

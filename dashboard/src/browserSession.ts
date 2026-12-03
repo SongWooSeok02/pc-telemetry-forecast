@@ -47,6 +47,32 @@ export class BrowserSession {
 
 export type SessionCheckResult = { reason: SessionEnd } | { scope: string; deadline: number; reason?: undefined }
 
+export function watchSessionExpiry(
+  deadline: number,
+  onExpire: () => void,
+  clock: { now(): number; setTimeout(callback: () => void, delay: number): number; clearTimeout(timer: number): void },
+) {
+  let timer: number | undefined
+  const stop = () => {
+    if (timer !== undefined) clock.clearTimeout(timer)
+    timer = undefined
+  }
+  const schedule = () => {
+    const remaining = deadline - clock.now()
+    if (remaining <= 0) onExpire()
+    else timer = clock.setTimeout(schedule, Math.min(remaining, 2_147_483_647))
+  }
+  schedule()
+  return {
+    update(nextDeadline: number) {
+      stop()
+      deadline = nextDeadline
+      schedule()
+    },
+    stop,
+  }
+}
+
 export function reconcileSessionCheck(
   activeScope: string,
   currentDeadline: number,
