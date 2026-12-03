@@ -30,7 +30,7 @@
     "baseline_matches_except_generated_at": true,
     "selected_model": "ridge",
     "overall_improvement_fraction": 0.7924914235751414,
-    "unit_tests": 47, "failures": 0, "skipped": 1
+    "unit_tests": 47, "failures": 0, "skipped": 0
   },
   "cross_review": {
     "demo_checked_commit": "028f75b",
@@ -50,6 +50,7 @@
     "unit_tests_skipped": 1,
     "compile": true
   },
+  "developer_mode_rerun": {"at_utc": "2026-12-03T12:30:15Z", "os": "Windows 11 with Developer Mode on", "unit_tests": 47, "failures": 0, "skipped": 0},
   "passed": true,
   "tuning_history": "alpha fixed at 1.0; baseline chosen on validation only; demo dropout pattern changed once (random 0.2% -> 60 s every 12 h) to exercise the training path; no model setting chosen from demo test scores",
   "wording_check": "grep for 발열량/열량/전체 소비전력 in docs/s5-06*: only negating statements"
