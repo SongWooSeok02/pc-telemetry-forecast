@@ -62,6 +62,28 @@ class FinalEvaluationTests(unittest.TestCase):
         exact = final.evaluate(freeze, model, {}, [], None, None, later.report_deadline, "reviewed")
         self.assertNotIn("report_deadline_missed", exact["decision"]["reasons"])
 
+    def test_new_schedule_freeze_pins_current_sources_and_report_hash(self):
+        # After syncing #37, the freeze must pin the files on disk, and the published pair must
+        # carry the hash of the report produced on the new schedule.
+        later = final.Schedule(final.date("2030-02-10T09:00+09:00"), final.date("2030-02-12T09:00+09:00"))
+        model, freeze = self.fixture(later.data_start, later)
+        root = Path(final.__file__).parent
+        for name in ("temperature_model.py", "evaluate_baselines.py", "final_evaluation.py"):
+            self.assertEqual(freeze["source_sha256"][name], final.digest((root / name).read_bytes()))
+        self.assertEqual(freeze["artifact_sha256"], final.digest(model))
+        stale = {**freeze, "source_sha256": {**freeze["source_sha256"], "temperature_model.py": "pre-37"}}
+        with self.assertRaisesRegex(ValueError, "freeze mismatch"):
+            final.evaluate(stale, model, {}, [], None, None, later.data_end, "reviewed")
+        report = final.evaluate(freeze, model, {}, [], None, None, later.data_end, "reviewed")
+        release = {"schema_version": 1, "pipeline_version": VERSION, "selected_model": report["release_model"],
+                   "candidate_model": None, "s4_05": {"decision": report["decision"]}}
+        with tempfile.TemporaryDirectory() as directory:
+            report_path, release_path = Path(directory) / "report.json", Path(directory) / "release.json"
+            final.publish_evaluation(report_path, report, release_path, release)
+            self.assertTrue(final.release_matches_report(release_path.read_bytes(), report_path.read_bytes()))
+            self.assertEqual(json.loads(report_path.read_bytes())["freeze"]["policy"]["report_deadline"],
+                             "2030-02-12T00:00:00+00:00")
+
     def test_edited_or_missing_schedule_invalidates_freeze(self):
         model, freeze = self.fixture()
         for edit in ({"report_deadline": "2030-01-04T09:00:00+09:00"}, {"core_start": "2030-01-01T00:00:00+00:00"}):
