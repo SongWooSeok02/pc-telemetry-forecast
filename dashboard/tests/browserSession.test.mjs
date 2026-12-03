@@ -154,3 +154,21 @@ for (const { name, ttl, deadline, totalQueries } of [
   assert.equal(queryRuns, totalQueries)
   assert.equal(timers.size, 0)
 })
+
+test('same-scope revalidation adopts a later or an earlier server deadline', () => {
+  const later = reconcileSessionCheck(scope, 31_000, { scope, deadline: 61_000 }, 6_000)
+  assert.deepEqual(later, { action: 'keep', deadline: 61_000, changed: true })
+  const earlier = reconcileSessionCheck(scope, 31_000, { scope, deadline: 10_000 }, 6_000)
+  assert.deepEqual(earlier, { action: 'keep', deadline: 10_000, changed: true })
+  const same = reconcileSessionCheck(scope, 31_000, { scope, deadline: 31_000 }, 6_000)
+  assert.deepEqual(same, { action: 'keep', deadline: 31_000, changed: false })
+})
+
+test('revalidation ends the session on past deadline, scope change or server reason', () => {
+  assert.deepEqual(reconcileSessionCheck(scope, 31_000, { scope, deadline: 6_000 }, 6_000),
+    { action: 'end', reason: 'expired' })
+  assert.deepEqual(reconcileSessionCheck(scope, 31_000, { scope: 'b'.repeat(64), deadline: 61_000 }, 6_000),
+    { action: 'end', reason: 'signed-out' })
+  assert.deepEqual(reconcileSessionCheck(scope, 31_000, { reason: 'expired' }, 6_000),
+    { action: 'end', reason: 'expired' })
+})
