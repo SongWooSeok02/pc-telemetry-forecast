@@ -102,6 +102,10 @@ class FinalEvaluationTests(unittest.TestCase):
         final.Schedule(SCHEDULE.data_end - final.SECOND, SCHEDULE.report_deadline)
 
     def test_schedule_requires_whole_utc_seconds(self):
+        for value in ("2030-01-03T00:00:00.0000001Z", "2030-01-03T09:00:00+09:00:00.0000001"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "whole seconds"):
+                final.schedule_deadline(value)
+        self.assertEqual(final.schedule_deadline("2030-01-03T00:00:00.0000000Z"), SCHEDULE.report_deadline)
         with self.assertRaisesRegex(ValueError, "whole seconds"):
             final.Schedule(SCHEDULE.freeze_deadline, final.date("2030-01-03T09:00:00.5+09:00"))
         with self.assertRaisesRegex(ValueError, "whole seconds"):
