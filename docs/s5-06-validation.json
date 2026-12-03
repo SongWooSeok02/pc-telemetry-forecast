@@ -1,0 +1,38 @@
+{
+  "version": "s5-06.1",
+  "base": "99c1f24",
+  "started_at_utc": "2026-12-03T12:12:51Z",
+  "finished_at_utc": "2026-12-03T12:15:13Z",
+  "environment": {"platform": "Windows-11-10.0.26300 AMD64", "python": "3.15.2"},
+  "data_kind": "synthetic demo (docs/s5-06-demo/generate_demo.py, seed 20301); no real PC data",
+  "real_pc_evaluation": "not performed: no real PC CSV, labels, or S4-05 freeze record",
+  "commands": [
+    "python docs/s5-06-demo/generate_demo.py --output-dir <dir>",
+    "python -m ml.temperature_model train --input <dir>/demo-telemetry.csv --labels <dir>/demo-labels.json --machine-id demo-pc --target cpu --output-dir <dir>/cpu-model",
+    "python -m ml.temperature_model predict --input <dir>/demo-telemetry.csv --artifact <dir>/cpu-model/model.json",
+    "python -m ml.evaluate_baselines <dir>/demo-baseline.csv --machine-id demo-pc --sensor-id cpu/package/temp --output <dir>/baseline.json",
+    "python -m unittest discover -s tests -p test_final_evaluation.py",
+    "python -m unittest discover -s tests -p test_temperature_model.py",
+    "python -m unittest discover -s tests -p test_ml_baselines.py",
+    "python -m compileall -q ml docs/s5-06-demo"
+  ],
+  "expected": {
+    "model_json_matches_expected_bytes": true,
+    "evaluation_matches_except_generated_at_environment": true,
+    "baseline_matches_except_generated_at": true,
+    "selected_model": "ridge",
+    "overall_improvement_fraction": 0.7924914235751414,
+    "unit_tests": 47, "failures": 0, "skipped_max": 1
+  },
+  "actual": {
+    "model_json_matches_expected_bytes": true,
+    "evaluation_matches_except_generated_at_environment": true,
+    "baseline_matches_except_generated_at": true,
+    "selected_model": "ridge",
+    "overall_improvement_fraction": 0.7924914235751414,
+    "unit_tests": 47, "failures": 0, "skipped": 1
+  },
+  "passed": true,
+  "tuning_history": "alpha fixed at 1.0; baseline chosen on validation only; demo dropout pattern changed once (random 0.2% -> 60 s every 12 h) to exercise the training path; no model setting chosen from demo test scores",
+  "wording_check": "grep for 발열량/열량/전체 소비전력 in docs/s5-06*: only negating statements"
+}

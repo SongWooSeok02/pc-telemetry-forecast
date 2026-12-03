@@ -1,0 +1,176 @@
+{
+  "schema_version": "1.0",
+  "pipeline_version": "s2-07b.3",
+  "generated_at": "2026-12-03T12:11:25.510489Z",
+  "input_sha256": "cafda4427192db15d49fb2c602bbbfe099a155205e480a9f7a6e649d7ade3317",
+  "config": {
+    "input_seconds": 300,
+    "horizon_seconds": 60,
+    "cadence_seconds": 1,
+    "train_days": 5,
+    "validation_days": 1,
+    "test_days": 2,
+    "selection_split": "validation",
+    "test_used_for_selection_or_tuning": false
+  },
+  "boundaries_utc": {
+    "train": {
+      "start_inclusive": "2030-01-01T00:00:00Z",
+      "end_exclusive": "2030-01-06T00:00:00Z"
+    },
+    "validation": {
+      "start_inclusive": "2030-01-06T00:00:00Z",
+      "end_exclusive": "2030-01-07T00:00:00Z"
+    },
+    "test": {
+      "start_inclusive": "2030-01-07T00:00:00Z",
+      "end_exclusive": "2030-01-09T00:00:00Z"
+    }
+  },
+  "invalid_quality_rows": 960,
+  "targets": {
+    "demo-pc/cpu/package/temp": {
+      "status": "evaluated",
+      "selected_baseline": "persistence",
+      "validation_selection_mae": {
+        "persistence": 1.4390086720740516,
+        "moving_average": 4.306561049297585
+      },
+      "splits": {
+        "train": {
+          "possible_count": 431641,
+          "models": {
+            "persistence": {
+              "sample_count": 427810,
+              "missing_rate": 0.008875431203245299,
+              "mae": 1.43419424510881,
+              "by_workload": {
+                "high_load": {
+                  "sample_count": 93600,
+                  "mae": 1.1865465811965812
+                },
+                "idle": {
+                  "sample_count": 305410,
+                  "mae": 0.604829737074752
+                },
+                "transition": {
+                  "sample_count": 28800,
+                  "mae": 11.034056597222223
+                }
+              }
+            },
+            "moving_average": {
+              "sample_count": 427810,
+              "missing_rate": 0.008875431203245299,
+              "mae": 4.312360038724355,
+              "by_workload": {
+                "high_load": {
+                  "sample_count": 93600,
+                  "mae": 7.106527183048432
+                },
+                "idle": {
+                  "sample_count": 305410,
+                  "mae": 2.40047812852668
+                },
+                "transition": {
+                  "sample_count": 28800,
+                  "mae": 15.505895090277779
+                }
+              }
+            }
+          },
+          "selected_baseline": "persistence"
+        },
+        "validation": {
+          "possible_count": 86041,
+          "models": {
+            "persistence": {
+              "sample_count": 85562,
+              "missing_rate": 0.005567113352936359,
+              "mae": 1.4390086720740516,
+              "by_workload": {
+                "high_load": {
+                  "sample_count": 18720,
+                  "mae": 1.192661324786325
+                },
+                "idle": {
+                  "sample_count": 61082,
+                  "mae": 0.6129430928915229
+                },
+                "transition": {
+                  "sample_count": 5760,
+                  "mae": 10.999661458333334
+                }
+              }
+            },
+            "moving_average": {
+              "sample_count": 85562,
+              "missing_rate": 0.005567113352936359,
+              "mae": 4.306561049297585,
+              "by_workload": {
+                "high_load": {
+                  "sample_count": 18720,
+                  "mae": 7.0978996456552705
+                },
+                "idle": {
+                  "sample_count": 61082,
+                  "mae": 2.4008759934732544
+                },
+                "transition": {
+                  "sample_count": 5760,
+                  "mae": 15.443574253472223
+                }
+              }
+            }
+          },
+          "selected_baseline": "persistence"
+        },
+        "test": {
+          "possible_count": 172441,
+          "models": {
+            "persistence": {
+              "sample_count": 171124,
+              "missing_rate": 0.007637394819097532,
+              "mae": 1.4344965638951872,
+              "by_workload": {
+                "high_load": {
+                  "sample_count": 37440,
+                  "mae": 1.1864455128205127
+                },
+                "idle": {
+                  "sample_count": 122164,
+                  "mae": 0.607204904881962
+                },
+                "transition": {
+                  "sample_count": 11520,
+                  "mae": 11.013688368055556
+                }
+              }
+            },
+            "moving_average": {
+              "sample_count": 171124,
+              "missing_rate": 0.007637394819097532,
+              "mae": 4.30959599822351,
+              "by_workload": {
+                "high_load": {
+                  "sample_count": 37440,
+                  "mae": 7.0903005146011395
+                },
+                "idle": {
+                  "sample_count": 122164,
+                  "mae": 2.404170038636587
+                },
+                "transition": {
+                  "sample_count": 11520,
+                  "mae": 15.478422372685186
+                }
+              }
+            }
+          },
+          "selected_baseline": "persistence",
+          "selected_baseline_improvement_vs_other_percent": 66.71389697580675
+        }
+      }
+    }
+  }
+}
