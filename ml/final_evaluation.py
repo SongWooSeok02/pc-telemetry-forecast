@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import math
 import os
 import platform
@@ -71,7 +72,7 @@ class Schedule:
     def from_policy(cls, policy: dict) -> "Schedule":
         """Rebuild the frozen schedule and reject a manifest whose policy was edited."""
         try:
-            schedule = cls(date(policy["freeze_deadline"]), date(policy["report_deadline"]))
+            schedule = cls(schedule_deadline(policy["freeze_deadline"]), schedule_deadline(policy["report_deadline"]))
         except (KeyError, TypeError) as error:
             raise ValueError("freeze mismatch: manifest has no schedule; a new freeze is required") from error
         if policy != schedule.policy():
@@ -93,6 +94,14 @@ def date(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("timestamp must include timezone")
+    return parsed
+
+
+def schedule_deadline(value: str) -> datetime:
+    parsed = date(value)
+    # datetime.fromisoformat silently discards digits below microsecond precision.
+    if re.search(r"[.,][0-9]{6}[0-9]*[1-9]", value):
+        raise ValueError("schedule deadlines must be whole seconds in UTC")
     return parsed
 
 
@@ -382,9 +391,9 @@ def main() -> None:
     freeze = modes.add_parser("freeze")
     freeze.add_argument("--development-report", type=Path, required=True)
     freeze.add_argument("--reviewed-through", type=date, required=True)
-    freeze.add_argument("--freeze-deadline", type=date, required=True,
+    freeze.add_argument("--freeze-deadline", type=schedule_deadline, required=True,
                         help="agreed latest freeze time, with timezone (format YYYY-MM-DDTHH:MM+09:00)")
-    freeze.add_argument("--report-deadline", type=date, required=True,
+    freeze.add_argument("--report-deadline", type=schedule_deadline, required=True,
                         help="agreed report deadline, with timezone; the 48h holdout ends 2 minutes before it")
     score = modes.add_parser("evaluate")
     score.add_argument("--freeze", type=Path, required=True)
