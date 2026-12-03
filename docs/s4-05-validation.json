@@ -1,8 +1,8 @@
 {
   "version": "s4-05.1",
-  "base": "6709de9",
-  "started_at_utc": "2026-11-28T15:01:30.530961+00:00",
-  "finished_at_utc": "2026-11-28T15:01:30.530961+00:00",
+  "base": "99c1f24",
+  "started_at_utc": "2026-12-03T12:16:17.5531983Z",
+  "finished_at_utc": "2026-12-03T12:16:26.7885688Z",
   "pc": "synthetic-pc",
   "environment": {
     "platform": "Windows-11-10.0.26300-SP0",
