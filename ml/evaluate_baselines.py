@@ -241,7 +241,7 @@ def evaluate(
         }
     return {
         "schema_version": "1.0",
-        "pipeline_version": "s2-07b.3",
+        "pipeline_version": "s2-07b.4",
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "input_sha256": input_sha256,
         "config": {
