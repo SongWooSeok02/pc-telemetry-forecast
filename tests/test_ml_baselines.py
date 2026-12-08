@@ -56,6 +56,21 @@ class BaselinePipelineTests(unittest.TestCase):
         self.assertEqual(examples[0].anchor - timedelta(seconds=299), start)
         self.assertEqual(examples[-1].target_time, latest)
 
+    def test_default_48_hour_test_scores_the_latest_observation(self):
+        timeline = self.timeline(360)
+        latest = self.start + timedelta(seconds=359)
+        # Only the final 360 ticks are present. They can produce exactly one
+        # example, and its target is the final observation on the timeline.
+        start, end = chronological_boundaries(latest)["test"]
+        examples, possible = build_examples(timeline, start, end)
+
+        self.assertEqual(end - start, timedelta(hours=48))
+        self.assertEqual(end, latest + timedelta(seconds=1))
+        self.assertEqual(possible, 1)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(examples[0].target_time, latest)
+        self.assertEqual(examples[0].actual, 359.0)
+
     def test_missing_or_bad_quality_value_excludes_windows_without_imputation(self):
         timeline = self.timeline(500)
         bad_time = self.start + timedelta(seconds=200)

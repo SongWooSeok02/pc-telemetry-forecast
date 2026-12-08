@@ -549,5 +549,40 @@
         "followUpDoc": "docs/s4-06-refresh-validation.md#남은-확인"
       }
     ]
+  },
+  "realWindowVerification": {
+    "status": "PENDING",
+    "requestedBy": "PR #49 리뷰 2026-12-08",
+    "note": "실제 WebView2 창 최소화·복원과 운영 72시간 실측 기록용 틀. 값은 측정 전이며 모의 결과를 넣지 않는다.",
+    "candidateSourceCommit": "5527a73 (r1209/pr49: #42 통합 병합, 측정 빌드 아님)",
+    "webView2MinimizeRestore": {
+      "status": "PENDING",
+      "bundleSha256": "PENDING",
+      "buildHash": "PENDING",
+      "webView2Version": "PENDING",
+      "observationLog": "PENDING",
+      "observationWindowUtc": {
+        "start": "PENDING",
+        "end": "PENDING"
+      },
+      "hostVisibilityEvents": "PENDING",
+      "manualRequestCancelledOnMinimize": "PENDING",
+      "automaticQueryResumedOnRestore": "PENDING",
+      "sameObservationLog": "PENDING",
+      "blocker": "Windows 셸의 pc-telemetry:host-visibility 송신 구현과 실제 Windows 데스크톱 조작 필요"
+    },
+    "operational72h": {
+      "status": "PENDING",
+      "bundleSha256": "PENDING",
+      "buildHash": "PENDING",
+      "observationWindowUtc": {
+        "start": "PENDING",
+        "end": "PENDING"
+      },
+      "elapsedHours": "PENDING",
+      "web": "PENDING",
+      "app": "PENDING",
+      "blocker": "S4-04 운영 빌드·테스트 계정·실제 PC/API 필요"
+    }
   }
 }

@@ -40,6 +40,11 @@ test('model replacement, fallback, gaps and unavailable forecasts break lines', 
 })
 test('invalid horizon, value, unit or PC cannot enter cache', () => {
   assert.throws(() => parsePredictions({ items: [{ ...prediction(), target_at: iso(now) }], truncated: false }, 'Cel'))
+  // Horizon: generation must lie in [target_at - 60s, target_at).
+  assert.throws(() => parsePredictions({ items: [{ ...prediction(), generated_at: iso(now - 10_000 - 60_001) }], truncated: false }, 'Cel'))
+  assert.throws(() => parsePredictions({ items: [{ ...prediction(), generated_at: iso(now - 10_000 - 61_000) }], truncated: false }, 'Cel'))
+  assert.throws(() => parsePredictions({ items: [{ ...prediction(), generated_at: iso(now - 10_000) }], truncated: false }, 'Cel'))
+  assert.throws(() => parsePredictions({ items: [{ ...prediction(), generated_at: iso(now) }], truncated: false }, 'Cel'))
   assert.throws(() => parsePredictions({ items: [{ ...prediction(), value: Infinity }], truncated: false }, 'Cel'))
   assert.throws(() => parsePredictions({ items: [{ ...prediction(), unit: 'W' }], truncated: false }, 'Cel'))
   assert.throws(() => parsePredictions({ items: [{ ...prediction(), unit: '' }], truncated: false }, 'Cel'))
@@ -48,6 +53,15 @@ test('invalid horizon, value, unit or PC cannot enter cache', () => {
   assert.throws(() => parseActuals(actualBody([actual()], { unit: 'W' }), scope))
   assert.throws(() => parseActuals(actualBody([actual()], { machineId: 'pc-b' }), scope))
   assert.throws(() => parseActuals(actualBody([actual()], { resolution: '10s' }), scope))
+})
+test('delayed generation (target_at = input + 60s, generated later) is accepted, including sub-second offsets', () => {
+  const target = now - 10_000
+  const late = parsePredictions({ items: [
+    { ...prediction(target), generated_at: iso(target - 49_000) },
+    { ...prediction(target - 10_000), generated_at: '2026-11-19T11:58:50.250Z' },
+  ], truncated: false }, 'Cel')
+  assert.equal(late.items.length, 2)
+  assert.equal(late.items[0].generated_at, iso(target - 49_000))
 })
 test('exact legacy null-unit rows are omitted without blanking valid rows or bridging gaps', () => {
   const mixed = parsePredictions({

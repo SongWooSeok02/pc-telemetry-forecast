@@ -54,6 +54,14 @@ node dashboard/tests/refreshBrowser.mjs $shellExe
 - **상태**: 미실시 (`pending`, 경과 0시간). 가상 72시간 실행 결과(`automated.virtualSoak`)와 별도 항목(`real72h`)으로 관리한다.
 - **차단 사유**: S4-04 운영 빌드·패키지, 스테이징 테스트 계정, 실제 PC/API 환경이 준비된 뒤 웹·앱 각각 72시간 연속 실측을 수행해야 한다.
 
+### 실제 창·운영 실측 기록 틀 (2026-12-09, 미측정)
+
+- 결과 JSON `realWindowVerification`에 기록 항목을 추가했다. 모든 값은 `PENDING`이다.
+- WebView2 최소화·복원 항목: 번들 SHA-256, 빌드 해시, WebView2 버전, 관측 구간(UTC), 호스트 가시성 이벤트, 최소화 중 수동 요청 취소, 복원 후 자동 조회 재개, 같은 관측 로그 여부.
+- 운영 72시간 항목: 번들 SHA-256, 빌드 해시, 관측 구간(UTC), 경과 시간, 웹·앱 결과.
+- 가상 실행이나 헤드리스 재현 결과는 이 항목에 넣지 않는다.
+- 측정 전 차단 사유: Windows 셸의 `pc-telemetry:host-visibility` 송신, 실제 데스크톱 조작, S4-04 운영 빌드와 스테이징 환경.
+
 ## 운영 빌드 72시간 측정
 
 - **준비** — C는 S4-04의 대시보드 해시·패키지 버전과 PC/OS·Edge/WebView2·.NET 버전을 기록한다. A는 동일 대시보드를 여는 테스트 셸에서 `WindowState`, WebView2 표시 변경, `pc-telemetry:host-visibility` 송신 시각을 기록한다. B는 같은 환경의 테스트 계정과 두 PC를 연결하고, 6.5초 지연·503·세션 만료를 구간별로 재현할 수 있게 한다.
