@@ -255,6 +255,11 @@ class TemperatureModelTests(unittest.TestCase):
                 for label in ('idle', 'high_load', 'transition')]
         samples = {self.start + timedelta(seconds=i): rows[(i // 600) % 3] for i in range(8 * 86400)}
         test_start = self.start + timedelta(days=6)
+        test_end = self.start + timedelta(days=8)
+        # The last target on the model's minute grid carries the only baseline error.
+        last_target = test_end - timedelta(minutes=1)
+        original = samples[last_target]
+        samples[last_target] = Sample((44., None, None, None, None), original.workload, original.boot, original.config)
         labels = []
         for session in range(5):
             events = []
@@ -269,9 +274,22 @@ class TemperatureModelTests(unittest.TestCase):
         self.assertEqual(report['valid_test_transitions'], 10)
         self.assertEqual(report['decision']['reasons'], ['baseline_below_absolute_threshold'])
         self.assertEqual(artifact['selected_model'], 'persistence')
-        for split in report['diagnostics'].values():
-            self.assertEqual(split['missing_rate'], 0)
-            self.assertEqual(split['temperature_coverage'], 1)
+        for name, start_day, end_day in (('train', 0, 5), ('validation', 5, 6), ('test', 6, 8)):
+            with self.subTest(split=name):
+                self.assertEqual(report['boundaries_utc'][name], {
+                    'start_inclusive': (self.start + timedelta(days=start_day)).isoformat(),
+                    'end_exclusive': (self.start + timedelta(days=end_day)).isoformat(),
+                })
+                # The first target is at minute 6 and the end is exclusive.
+                expected_count = (end_day - start_day) * 1440 - 6
+                split = report['diagnostics'][name]
+                self.assertEqual(split['possible_count'], expected_count)
+                self.assertEqual(split['valid_count'], expected_count)
+                self.assertEqual(split['missing_rate'], 0)
+                self.assertEqual(split['temperature_coverage'], 1)
+                expected_mae = 2. / expected_count if name == 'test' else 0.
+                for model in ('persistence', 'moving_average'):
+                    self.assertEqual(report['metrics'][name][model]['mae'], expected_mae)
         test_coverage = report['deployment_coverage']['test']
         self.assertEqual(test_coverage['fallback_count'], 0)
         self.assertEqual(test_coverage['baseline_predictable_count'], test_coverage['candidate_predictable_count'])
