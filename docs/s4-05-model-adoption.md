@@ -70,6 +70,7 @@ python -m ml.final_evaluation baseline-release --machine-id <PC_ID> --target cpu
 - #48 기준(`ac06d84`)을 포함한 소스로 처음부터 다시 고정했다. 명령: `python tests/run_s4_05_freeze.py <빈 폴더>`.
 - 새 매니페스트 SHA-256: `4539a7810cabce2864c40d42b89b4e86bd9e2c9083aa47dcf09ff0a832461851`.
 - 개발 보고서 SHA-256: `736f0c541cb86d72492dc29d7b25edbb84e9be75fdc0f3e6a925017a8eb7c778`. 모델 SHA-256: `23287b4d054510d27d4424892d2a637298ddb07faa97f35b5c169eafe67e5055`.
+- 같은 매니페스트로 홀드아웃 없이 조기 `evaluate`를 실행했다. 소스 해시 검사를 통과했고 기준 모델(`persistence`)로 판정했다. 평가 보고서 SHA-256: `23b806d2ec262e75f5cb6d6de98a5a685ad222adf94122ead362a51fe1b4dfbf`.
 - 입력은 합성 8일 자료이고 일정은 합성 2030 구간이다. 실제 PC 평가는 하지 않았다.
 - `source_sha256`는 디스크 바이트 해시다. CRLF 체크아웃과 LF 체크아웃의 값이 다르다. 고정과 평가는 같은 체크아웃에서 실행한다.
 - 이전 s2-07b.3 소스로 만든 매니페스트가 거부되는지 `test_freeze_from_previous_baseline_pipeline_is_rejected`로 검사한다.

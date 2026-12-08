@@ -86,7 +86,16 @@
       ],
       "overall_improvement_fraction": 0.9943075948835006
     },
-    "evaluate": "not run: holdout must be collected after freeze (2030 synthetic window)",
+    "evaluate": {
+      "kind": "early evaluation without holdout data (no --input/--labels/--freeze-evidence)",
+      "command": "python -m ml.final_evaluation evaluate --model model.json --freeze freeze.json --expected-freeze-sha256 <manifest> --output final-report.json --release-output release-model.json",
+      "source_hash_check": "passed (no freeze mismatch)",
+      "evaluation_report_sha256": "23b806d2ec262e75f5cb6d6de98a5a685ad222adf94122ead362a51fe1b4dfbf",
+      "release_model_sha256": "0dfab62f55b332aaae6c2c131a4f85706ccf1f8e8242513107ac6c1f1fbcb086",
+      "release_model": "persistence",
+      "adopted": false,
+      "note": "점수 없는 조기 판정이다. 실제 48시간 홀드아웃 평가가 아니다."
+    },
     "line_ending_note": "source_sha256는 디스크 바이트 해시다. autocrlf=true Windows 체크아웃(CRLF)과 LF 체크아웃의 해시가 다르므로 고정과 평가는 같은 줄바꿈 체크아웃에서 실행해야 한다.",
     "tests": {
       "test_final_evaluation": 20,
