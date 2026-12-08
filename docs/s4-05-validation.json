@@ -36,7 +36,66 @@
   },
   "passed": true,
   "skip_note": "test_real_dangling_symlink_is_not_treated_as_free skips when the OS denies symlink creation (Windows without Developer Mode); the simulated dangling-symlink test still runs",
-  "developer_mode_rerun": {"at_utc": "2026-12-03T12:30:00Z", "os": "Windows 11 with Developer Mode on", "tests": 47, "failures": 0, "skipped": 0, "note": "real dangling-symlink test ran and passed"},
+  "developer_mode_rerun": {
+    "at_utc": "2026-12-03T12:30:00Z",
+    "os": "Windows 11 with Developer Mode on",
+    "tests": 47,
+    "failures": 0,
+    "skipped": 0,
+    "note": "real dangling-symlink test ran and passed"
+  },
   "includes": "#48 head f86bafa + configurable 48h schedule (owner comment 2026-11-27) + whole-second deadline check including sub-microsecond input + #37 sync (6709de9) + test pinning current source hashes and report hash on a new schedule",
-  "schedule": "configurable via freeze --freeze-deadline/--report-deadline; no agreed new dates recorded yet; tests use synthetic 2030 windows"
+  "schedule": "configurable via freeze --freeze-deadline/--report-deadline; no agreed new dates recorded yet; tests use synthetic 2030 windows",
+  "freeze_rerun_s2_07b_4": {
+    "requested_by": "PR #54 리뷰 2026-12-08",
+    "reason": "S5-03이 evaluate_baselines.py를 s2-07b.4로 바꿔 이전 고정 매니페스트의 소스 해시와 맞지 않음",
+    "source_commit": "a8a923f (r1209/pr54: #48 기준 ac06d84 포함, 기록 커밋 직전 병합)",
+    "data_kind": "synthetic fixtures (8일, synthetic-pc/cpu, 사인파)",
+    "real_pc_evaluation": "not performed",
+    "command": "python tests/run_s4_05_freeze.py <empty-dir>",
+    "schedule": "synthetic 2030 window (freeze 2030-02-10T09:00+09:00, report 2030-02-12T09:00+09:00); 합의된 실제 일정 없음",
+    "environment": {
+      "platform": "Windows-11-10.0.26300",
+      "python": "3.15.2",
+      "core.autocrlf": true
+    },
+    "frozen_at": "2026-12-08T15:48:20.130578+00:00",
+    "reviewed_through": "2026-11-10T00:00:00+00:00",
+    "input_sha256": "a005b50e7c861fd6723398a13c0ec3461ccbf79599f189be2e2bcf61b51062d9",
+    "model_sha256": "23287b4d054510d27d4424892d2a637298ddb07faa97f35b5c169eafe67e5055",
+    "development_report_sha256": "736f0c541cb86d72492dc29d7b25edbb84e9be75fdc0f3e6a925017a8eb7c778",
+    "freeze_manifest_sha256": "4539a7810cabce2864c40d42b89b4e86bd9e2c9083aa47dcf09ff0a832461851",
+    "source_sha256_on_disk_crlf": {
+      "temperature_model.py": "47563e69bdaa1ae8b25345b5ad366d8bc3412a901b4dce2394d841d8f185a8df",
+      "evaluate_baselines.py": "3f787352ebeb82c373c18b1e28cac7c7e4e007c6156d2a9e30166e5730f814e3",
+      "final_evaluation.py": "0d793bd8f5253dcda94ae58bb8f3d29ff5752636e67888df7ae189cec6fdaccc"
+    },
+    "source_sha256_git_blob_lf": {
+      "temperature_model.py": "ba695bea9d1c284927419846d9e90602bb2985eb1d936b50002ed6735724f964",
+      "evaluate_baselines.py": "d02b0ca3075490d195fca5a58f542439c67ec29ac7525991532361c2dc6e3c47",
+      "final_evaluation.py": "39ea6bd90d28aaad3c6f404d77df65767944cc00c1d6e926e384d4eb7571a8cb"
+    },
+    "pr48_evaluate_baselines_git_blob_sha256": "9e6f2ce370bec3b82313d7c7aced832984ce3f58a038742d069cfe95c62375a5",
+    "selected_model": "persistence",
+    "development_decision": {
+      "adopted": false,
+      "reasons": [
+        "insufficient_valid_independent_transitions",
+        "missing_high_load_score",
+        "missing_transition_score"
+      ],
+      "overall_improvement_fraction": 0.9943075948835006
+    },
+    "evaluate": "not run: holdout must be collected after freeze (2030 synthetic window)",
+    "line_ending_note": "source_sha256는 디스크 바이트 해시다. autocrlf=true Windows 체크아웃(CRLF)과 LF 체크아웃의 해시가 다르므로 고정과 평가는 같은 줄바꿈 체크아웃에서 실행해야 한다.",
+    "tests": {
+      "test_final_evaluation": 20,
+      "test_temperature_model": 18,
+      "test_ml_baselines": 12,
+      "total": 50,
+      "failures": 0,
+      "skipped": 0
+    },
+    "pending": "#52 종료 전 실제 창 조회 중단·복원 확인 (#49 realWindowVerification)"
+  }
 }
