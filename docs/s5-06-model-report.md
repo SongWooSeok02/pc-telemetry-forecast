@@ -1,7 +1,7 @@
 # S5-06 온도 모델 평가 보고
 
 작업 카드: [#53](https://github.com/SongWooSeok02/pc-telemetry-forecast/issues/53).
-기반 커밋: `99c1f24` (#21·#37·#48 스택).
+기반 커밋: `ac06d84` (`codex/s2-07-temperature-model`, #48 병합).
 
 **상태: 실측 평가 미완료.** 실제 PC 데이터·라벨이 저장소와 작업 공간에 없다.
 아래의 평가 수치는 **합성(가상) 데이터** 결과다. 사용 안내는 [s5-06-user-guide.md](s5-06-user-guide.md)에 있다.
