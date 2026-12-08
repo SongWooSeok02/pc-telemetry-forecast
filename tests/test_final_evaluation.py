@@ -62,6 +62,14 @@ class FinalEvaluationTests(unittest.TestCase):
         exact = final.evaluate(freeze, model, {}, [], None, None, later.report_deadline, "reviewed")
         self.assertNotIn("report_deadline_missed", exact["decision"]["reasons"])
 
+    def test_freeze_from_previous_baseline_pipeline_is_rejected(self):
+        # S5-03 bumps evaluate_baselines to s2-07b.4; a manifest frozen on the s2-07b.3 source must not evaluate.
+        later = final.Schedule(final.date("2030-02-10T09:00+09:00"), final.date("2030-02-12T09:00+09:00"))
+        model, freeze = self.fixture(later.data_start, later)
+        stale = {**freeze, "source_sha256": {**freeze["source_sha256"], "evaluate_baselines.py": "s2-07b.3"}}
+        with self.assertRaisesRegex(ValueError, "freeze mismatch"):
+            final.evaluate(stale, model, {}, [], None, None, later.data_end, "reviewed")
+
     def test_new_schedule_freeze_pins_current_sources_and_report_hash(self):
         # After syncing #37, the freeze must pin the files on disk, and the published pair must
         # carry the hash of the report produced on the new schedule.

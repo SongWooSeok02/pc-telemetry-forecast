@@ -47,7 +47,11 @@ export default function ForecastPanel({ machineId, sensors, scheduler, apiBase, 
         onCancel: () => { if (active) setError(previousError) },
       }, async () => {
         try {
-          const updated = await readForecastUpdate((url, init) => session.request(url, init.signal), apiBase, scope, cache, signal, Date.now())
+          const updated = await readForecastUpdate(
+            (url, init) => session.request(url, init.signal), apiBase, scope, cache, signal, Date.now(), () => {
+              if (active && versionGuard.accepts(revision, signal)) cache = { ...cache, actualCursor: null }
+            },
+          )
           if (!active || !versionGuard.accepts(revision, signal)) return
           cache = updated
           setData(updated)

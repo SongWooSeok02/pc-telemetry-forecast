@@ -112,6 +112,45 @@ test('request error leaves previous cache immutable', async () => {
   await assert.rejects(readForecastUpdate(fetcher, '', scope, cache, new AbortController().signal, now))
   assert.equal(JSON.stringify(cache), before)
 })
+test('invalid actual cursor reloads the same range and replaces stale actuals', async () => {
+  const cache = { ...emptyForecast(scope), actualCursor: 'expired', actuals: [actual(now - 9_500)] }
+  const historyQueries: URLSearchParams[] = []
+  let resetCount = 0
+  const fetcher: Fetcher = async (url) => {
+    if (url.includes('/predictions?')) return response({ items: [prediction()], truncated: false })
+    const query = new URL(url, 'https://local.invalid').searchParams
+    historyQueries.push(query)
+    return query.has('cursor')
+      ? response({ error: { code: 'INVALID_HISTORY_CURSOR' } }, 422)
+      : response(actualBody([]))
+  }
+  const updated = await readForecastUpdate(fetcher, '', scope, cache, new AbortController().signal, now, () => { resetCount++ })
+  assert.equal(resetCount, 1)
+  assert.equal(historyQueries[0].get('cursor'), 'expired')
+  assert.equal(historyQueries[1].get('from'), iso(now - 3_600_000))
+  assert.equal(historyQueries[1].get('to'), iso(now))
+  assert.equal(historyQueries[1].get('resolution'), 'raw')
+  assert.equal(updated.actualCursor, 'cursor-v1')
+  assert.equal(matchActuals(updated.predictions, updated.actuals, now)[0].state, 'missing')
+  assert.equal(cache.actualCursor, 'expired')
+})
+test('a failed full reload clears the invalid cursor for the next forecast poll', async () => {
+  let cache: ReturnType<typeof emptyForecast> = { ...emptyForecast(scope), actualCursor: 'expired' }
+  const queries: URLSearchParams[] = []
+  const fetcher: Fetcher = async (url) => {
+    if (url.includes('/predictions?')) return response({ items: [], truncated: false })
+    const query = new URL(url, 'https://local.invalid').searchParams
+    queries.push(query)
+    if (query.has('cursor')) return response({ error: { code: 'INVALID_HISTORY_CURSOR' } }, 422)
+    return queries.length === 2 ? response({}, 503) : response(actualBody([]))
+  }
+  const signal = new AbortController().signal
+  await assert.rejects(readForecastUpdate(fetcher, '', scope, cache, signal, now, () => {
+    cache = { ...cache, actualCursor: null }
+  }), { status: 503 })
+  await readForecastUpdate(fetcher, '', scope, cache, signal, now)
+  assert.deepEqual(queries.map((query) => query.get('cursor')), ['expired', null, null])
+})
 test('late response from previous PC is aborted before subsequent actual request or commit', async () => {
   let release!: () => void
   let calls = 0
