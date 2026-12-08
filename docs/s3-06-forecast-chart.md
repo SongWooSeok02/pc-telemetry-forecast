@@ -37,7 +37,7 @@ status: ok | fallback | unavailable
 reason: 문자열 또는 null
 ```
 
-`unavailable`은 null, `ok/fallback`은 유한 수치여야 합니다. `fallback` 또는 `builtin:` 버전은 기준 모델로 표시합니다. 단위 누락/불일치, 60초가 아닌 지평, 잘못된 모델/수치, 잘못된 PC·센서 실제값 응답은 반영하지 않습니다. `Cel`과 `°C`를 추정 변환해 조용히 연결하지 않습니다.
+`unavailable`은 null, `ok/fallback`은 유한 수치여야 합니다. `fallback` 또는 `builtin:` 버전은 기준 모델로 표시합니다. 단위 누락/불일치, 생성 시각이 `[target_at - 60초, target_at)` 밖인 지평(상세: `docs/s3-06-target-time-verification.md`), 잘못된 모델/수치, 잘못된 PC·센서 실제값 응답은 반영하지 않습니다. `Cel`과 `°C`를 추정 변환해 조용히 연결하지 않습니다.
 
 ### S3-05 연동 계약 및 구 레코드 처리
 
