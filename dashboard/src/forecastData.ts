@@ -48,7 +48,10 @@ export function parsePredictions(body: unknown, expectedUnit: string): { items: 
     if (!record(item) || !timestamp(item.target_at) || !timestamp(item.generated_at)) throw new Error('예측 시각·단위·모델·값 응답 오류')
     const targetInstant = parseUtcInstant(item.target_at)
     const generatedInstant = parseUtcInstant(item.generated_at)
-    if (targetInstant.seconds - generatedInstant.seconds !== 60 || targetInstant.fraction !== generatedInstant.fraction ||
+    // target_at = last consumed input + 60s (requested #34 contract), and generation never precedes input,
+    // so generation lies in [target_at - 60s, target_at). The old generated_at + 60s form is the lower edge.
+    const earliestGeneration: ParsedInstant = { seconds: targetInstant.seconds - 60, fraction: targetInstant.fraction }
+    if (compareParsedInstants(generatedInstant, earliestGeneration) < 0 || compareParsedInstants(generatedInstant, targetInstant) >= 0 ||
         typeof item.model_version !== 'string' || !item.model_version ||
         !['ok', 'fallback', 'unavailable'].includes(String(item.status)) || !numberOrNull(item.value) ||
         (item.status === 'unavailable' ? item.value !== null : item.value === null) ||
