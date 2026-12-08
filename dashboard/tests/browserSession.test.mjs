@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BrowserSession, checkBrowserSession, logoutBrowserSession, reconcileSessionCheck, watchSessionExpiry } from '../src/browserSession.ts'
 import { QueryScheduler } from '../src/queryScheduler.ts'
+import { responseError } from '../src/queryErrors.ts'
 
 const scope = 'a'.repeat(64)
 
@@ -171,4 +172,91 @@ test('revalidation ends the session on past deadline, scope change or server rea
     { action: 'end', reason: 'signed-out' })
   assert.deepEqual(reconcileSessionCheck(scope, 31_000, { reason: 'expired' }, 6_000),
     { action: 'end', reason: 'expired' })
+})
+
+test('earlier same-scope expiry during a pending retry aborts the in-flight query and the retry never runs in the next session', async (t) => {
+  let now = 1000
+  t.mock.method(performance, 'now', () => now)
+  const timers = new Map()
+  let nextTimerId = 1
+  const clock = {
+    now: () => now,
+    setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { at: now + Math.max(0, ms), fn }); return id },
+    clearTimeout: (id) => { timers.delete(id) },
+  }
+  const settle = () => new Promise((r) => setImmediate(r))
+  const advanceTo = async (target) => {
+    while (true) {
+      let earliest = null
+      for (const [id, entry] of timers) if (entry.at <= target && (!earliest || entry.at < earliest[1].at)) earliest = [id, entry]
+      if (!earliest) break
+      now = earliest[1].at
+      timers.delete(earliest[0])
+      earliest[1].fn()
+      await settle(); await settle()
+    }
+    now = target
+  }
+
+  const newScope = 'b'.repeat(64)
+  let serverExpiresIn = 30_000
+  const fetches = []
+  t.mock.method(globalThis, 'fetch', (path, options = {}) => {
+    if (path === '/v1/user/session') return Promise.resolve(Response.json({ scope, expires_in_ms: serverExpiresIn }))
+    const call = { path, at: now, scope: options.headers?.['X-Pct-Session'], signal: options.signal }
+    fetches.push(call)
+    if (path === '/current') return Promise.resolve(new Response(null, { status: 503 }))
+    // /history stays in flight until its signal aborts.
+    return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
+  })
+
+  const initial = await checkBrowserSession(new AbortController().signal)
+  assert.equal(initial.deadline, 31_000)
+  const ended = []
+  const oldScheduler = new QueryScheduler(clock)
+  oldScheduler.setVisible(true)
+  const oldSession = new BrowserSession(scope, (reason) => { ended.push(reason); oldScheduler.dispose() })
+  let oldCurrentRuns = 0
+  oldScheduler.register('current', async (signal) => {
+    oldCurrentRuns++
+    const response = await oldSession.request('/current', signal)
+    if (!response.ok) throw await responseError(response)
+  })
+  oldScheduler.register('history', async (signal) => { await oldSession.request('/history', signal) })
+  await settle(); await settle(); await settle()
+
+  // current failed -> 5 s backoff is pending; history is in flight.
+  assert.equal(oldCurrentRuns, 1)
+  assert.equal(oldScheduler.status().find((item) => item.key === 'current')?.retryInMs, 5000)
+  const inFlight = fetches.find((call) => call.path === '/history')
+  assert.ok(inFlight)
+  assert.equal(inFlight.signal.aborted, false)
+
+  const expiry = watchSessionExpiry(initial.deadline, () => oldSession.end('expired'), clock)
+  await advanceTo(2_000)
+  // Same-scope revalidation moves expiry EARLIER than the pending retry (6 000).
+  serverExpiresIn = 2_000
+  const decision = reconcileSessionCheck(oldSession.scope, initial.deadline, await checkBrowserSession(new AbortController().signal), now)
+  assert.deepEqual(decision, { action: 'keep', deadline: 4_000, changed: true })
+  expiry.update(decision.deadline)
+
+  await advanceTo(3_999)
+  assert.deepEqual(ended, [])
+  assert.equal(inFlight.signal.aborted, false)
+  await advanceTo(4_000)
+  assert.deepEqual(ended, ['expired'])
+  assert.equal(inFlight.signal.aborted, true)
+  assert.equal(timers.size, 0)
+
+  // Next session gets its own scheduler; the old pending retry must not run there.
+  const newSession = new BrowserSession(newScope, () => {})
+  const newScheduler = new QueryScheduler(clock)
+  newScheduler.setVisible(true)
+  newScheduler.register('current', async (signal) => { await newSession.request('/current-new', signal) })
+  await advanceTo(30_000)
+  assert.equal(oldCurrentRuns, 1)
+  assert.equal(fetches.filter((call) => call.path === '/current').length, 1)
+  assert.equal(fetches.filter((call) => call.at > 4_000 && call.scope === scope).length, 0)
+  assert.ok(fetches.some((call) => call.path === '/current-new' && call.scope === newScope))
+  newScheduler.dispose()
 })
