@@ -4,8 +4,7 @@
 기반 커밋: `99c1f24` (#21·#37·#48 스택).
 
 **상태: 실측 평가 미완료.** 실제 PC 데이터·라벨이 저장소와 작업 공간에 없다.
-그래서 실측 칸은 모두 "미측정"이다. 아래의 수치는 전부 **합성(가상) 데이터** 결과다.
-합성 결과는 실제 PC 성능의 증거가 아니다. 사용 안내는 [s5-06-user-guide.md](s5-06-user-guide.md)에 있다.
+아래의 평가 수치는 **합성(가상) 데이터** 결과다. 사용 안내는 [s5-06-user-guide.md](s5-06-user-guide.md)에 있다.
 
 ## 1. 평가 대상과 설정
 
@@ -27,6 +26,15 @@
 ## 2. 구간별 MAE와 채택 근거
 
 ### 2.1 실측
+
+[#53](https://github.com/SongWooSeok02/pc-telemetry-forecast/issues/53)은 실제 PC 48시간 평가 결과와 운영 배포 확인 기록을 확보한 뒤 완료한다.
+
+| 확인 항목 | 상태 | 값을 확인할 출처 |
+|---|---|---|
+| 실측 MAE (°C, 전체·유휴·고부하·전환) | PENDING (real 48h eval) | [S4-05 실측 평가 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `final-report.json`의 `metrics` |
+| 실측 결측률 | PENDING (real 48h eval) | [S4-05 실측 평가 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `final-report.json`의 `diagnostics.missing_rate` |
+| 고정 모델 SHA-256 | PENDING (real 48h eval) | [S4-05 고정 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `freeze.json`의 `artifact_sha256` 및 수집 전 독립 확인 기록 |
+| 운영 배포 모델 버전 | PENDING (real 48h eval) | [S5-03 채택 기록 #52](https://github.com/SongWooSeok02/pc-telemetry-forecast/issues/52)에 연결할 운영 배포 기록에서 활성 모델의 `pipeline_version`과 배포 산출물 SHA-256 확인 |
 
 | 모델 | 전체 | 유휴 | 고부하 | 전환 | 결측률 | 전환 수 | 개선율 | 판정 |
 |---|---|---|---|---|---|---|---|---|
