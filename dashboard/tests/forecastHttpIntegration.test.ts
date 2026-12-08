@@ -369,3 +369,61 @@ test('PR #51 and #34 response format matches same-timestamp observations and pre
     assert.ok(html.includes('51.75 Cel'))
   })
 })
+
+test('delayed generation: chart links only the observation at target_at (input + 60s), not generation + 60s', async () => {
+  // Contract asked of #34: target_at = last consumed input + 60s, even when the job runs late.
+  // Here input 12:00:26, generation 12:00:37 -> target 12:01:26; generation + 60s would be 12:01:37.
+  const now = Date.parse('2026-11-19T12:01:45Z')
+  const scope: ForecastScope = { machineId: '11111111-1111-1111-1111-111111111111', sensorId: 'cpu/package/temp', unit: 'Cel', hours: 1 }
+
+  await withServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    res.setHeader('Content-Type', 'application/json')
+    if (url.pathname === `/v1/machines/${scope.machineId}/predictions`) {
+      res.end(JSON.stringify({
+        items: [{
+          target_at: '2026-11-19T12:01:26+00:00',
+          generated_at: '2026-11-19T12:00:37+00:00',
+          value: 61.0,
+          unit: 'Cel',
+          model_version: 'temperature-v2',
+          status: 'ok',
+          reason: null,
+        }],
+        truncated: false,
+      }))
+      return
+    }
+    if (url.pathname === `/v1/dashboard/machines/${scope.machineId}/sensors/${encodeURIComponent(scope.sensorId)}/history`) {
+      res.end(JSON.stringify({
+        machineId: scope.machineId,
+        sensorId: scope.sensorId,
+        unit: scope.unit,
+        resolution: 'raw',
+        nextCursor: 'cursor-delayed-generation',
+        aggregationUpdatedAt: '2026-11-19T12:01:45Z',
+        aggregationPending: false,
+        points: [
+          { lastObservedAt: '2026-11-19T12:01:26Z', receivedAt: '2026-11-19T12:01:27Z', value: 60.25, quality: 'ok' },
+          { lastObservedAt: '2026-11-19T12:01:37Z', receivedAt: '2026-11-19T12:01:38Z', value: 99.75, quality: 'ok' },
+        ],
+      }))
+      return
+    }
+    res.statusCode = 404
+    res.end(JSON.stringify({ error: { code: 'NOT_FOUND' } }))
+  }, async (baseUrl) => {
+    const data = await readForecastUpdate(fetch, baseUrl, scope, emptyForecast(scope), new AbortController().signal, now)
+    assert.equal(data.predictions.length, 1)
+    const [comparison] = matchActuals(data.predictions, data.actuals, now)
+    assert.equal(comparison.state, 'ok')
+    assert.equal(comparison.actual?.observedAt, '2026-11-19T12:01:26Z')
+    assert.equal(comparison.actual?.value, 60.25)
+
+    const html = renderToStaticMarkup(React.createElement(Chart, {
+      data, busy: false, error: null, unsupported: false, label: 'CPU 온도', unit: scope.unit, hours: scope.hours, onHoursChange: () => {}, now,
+    }))
+    assert.ok(html.includes('61 Cel') || html.includes('61.0 Cel'), 'prediction value rendered')
+    assert.ok(html.includes('60.25 Cel'), 'target-time observation rendered')
+  })
+})
