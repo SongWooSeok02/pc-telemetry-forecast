@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>PC 텔레메트리 최종보고서</title>
+<style>
+@page{size:A4;margin:16mm 15mm 16mm 15mm}
+@font-face{font-family:HB;src:local("HANBatang"),url("file:///C:/Windows/Fonts/HANBatang.ttf")}
+@font-face{font-family:HB;font-weight:bold;src:url("file:///C:/Windows/Fonts/HANBatangB.ttf")}
+:root{--ink:#000}
+body{margin:0;background:#fff;color:var(--ink);font-family:"Times New Roman",HB,"Batang",serif;font-size:9.6pt;line-height:1.6}
+.hdr{display:flex;align-items:flex-end;gap:10px;border-bottom:.6pt solid #000;padding-bottom:2px;margin-bottom:8px}
+.hdr img{height:9mm}.hdr span{margin-left:auto;font-family:Arial,sans-serif;font-size:8pt}
+h1.kt{font-size:13.5pt;text-align:center;margin:4px 0 2px;line-height:1.35}
+.au{text-align:center;font-size:9.5pt;margin:1px 0}.af{text-align:center;font-size:8.5pt;margin:0 0 4px}
+h1.et{font-family:Arial,sans-serif;font-size:12pt;text-align:center;margin:6px 0 2px;line-height:1.3}
+.abs{border-top:.6pt dashed #000;margin-top:6px;padding-top:5px;font-size:8.6pt;text-align:justify;line-height:1.38}
+.kw{font-size:7.6pt;margin:6px 0 10px;padding-bottom:6px;border-bottom:.6pt solid #000}
+.cols{column-count:2;column-gap:7mm;text-align:justify}
+h2{font-size:10pt;text-align:center;margin:9px 0 5px;font-weight:bold;break-after:avoid}
+h3{font-size:9.8pt;margin:7px 0 3px;font-weight:bold;break-after:avoid}
+p{margin:0;text-indent:1em;word-break:break-all}
+figure{margin:6px 0;break-inside:avoid;text-align:center}
+figure img{width:100%}
+figcaption{font-size:7.8pt;margin-top:2px}
+table{width:100%;border-collapse:collapse;font-family:Arial,"Malgun Gothic",sans-serif;font-size:7.6pt;line-height:1.3;margin:3px 0 0;break-inside:avoid}
+th,td{border-top:.4pt solid #000;border-bottom:.4pt solid #000;padding:1.6px 3px;text-align:left;vertical-align:top}
+th{font-weight:bold;border-top:.8pt solid #000}
+tr:last-child td{border-bottom:.8pt solid #000}
+.tb{break-inside:avoid;margin:6px 0}
+.tc{font-family:Arial,sans-serif;font-size:7.4pt;margin:2px 0 0}
+.refs p{text-indent:-1.6em;padding-left:1.6em;font-size:8.2pt;line-height:1.38;text-align:left}
+.ack{font-size:8.2pt}
+</style></head><body>
+<div class="hdr"><img src="img_p1_0.png" alt="DSU"><span>Advanced Industry Talent Development Bootcamp Project Group, Dongseo University</span></div>
+<h1 class="kt">로컬 불변 배치 버퍼와 멱등 재전송을 이용한 다중 Windows PC 온도·전력 수집 및 60초 온도 예측 시스템</h1>
+<div class="au">송우석, 김보민, 김은교</div><div class="af">동서대학교 소프트웨어융합대학</div>
+<h1 class="et">A Multi-PC Windows Temperature and Power Telemetry System with Immutable Local Batch Buffering, Idempotent Retransmission, and 60-Second Temperature Forecasting</h1>
+<div class="au">Woo-Seok Song, Bo-Min Kim, Eun-Kyo Kim</div><div class="af">College of Software Convergence, Dongseo University</div>
+<div class="abs"><b>Abstract</b>&nbsp; This paper presents the design, implementation, and validation status of a monitoring system that collects CPU and GPU temperature, power, utilization, and clock data from multiple Windows PCs, stores them on a central server, and forecasts temperatures 60 seconds ahead. A Windows collector service built on LibreHardwareMonitorLib and the signed PawnIO driver maps raw hardware sensors to 15 logical sensor IDs and samples them every second, reporting unsupported sensors as null instead of zero. Samples are frozen into immutable, SHA-256-hashed batches in a local SQLite buffer and retransmitted only with the same batch ID, while a FastAPI/PostgreSQL server uses an idempotent ledger and sample-level keys to prevent duplicates. On a real laptop, the collector delivered 599 of 599 samples to the PostgreSQL backend in a 10-minute run with zero duplicates or losses and 100% on-time sampling intervals. In a separate 30-minute reference-API outage test with a forced agent restart, all 1,793 samples collected during the outage were accepted after recovery without duplication, and in a separate reboot test the service resumed collection before user login. A shared React dashboard, embedded in a WebView2 desktop shell, lets users change the refresh interval at run time. In a synthetic 7-day, 10-PC workload, 72,576,000 raw rows were inserted directly into PostgreSQL, and local API polling at 3-second intervals yielded a per-request p95 latency of 204.49 ms. Baselines and a chronological evaluation pipeline for the temperature forecast were implemented and verified on synthetic data. In a separate server thermal simulation, a 60-second gradient-boosting forecast detected 93.1% of heat-risk events with a median lead time of 79 s at no more than one false alarm per node-day. Real-PC forecast evaluation, power forecasting, a 72-hour multi-PC operation test, and physical-server validation remain future work.</div>
+<div class="kw"><b>Keywords</b> : PC Telemetry, Hardware Monitoring, Edge Buffering, Idempotent Retransmission, Temperature Forecasting, Thermal Early Warning</div>
+
+<div class="cols">
+<h2>Ⅰ. 서론</h2>
+<p>연구실, 교육 시설, 소규모 사무실처럼 여러 대의 PC를 함께 운용하는 환경에서는 CPU·GPU의 발열과 소비전력이 성능 저하(스로틀링), 소음, 장비 수명 및 전력 비용과 직결된다. 특히 학습·렌더링·시뮬레이션처럼 장시간 고부하 작업을 수행하는 PC가 늘어나면서, 개별 장비의 순간값뿐 아니라 여러 장비의 상태를 한곳에서 비교하고 과거 추세와 가까운 미래의 온도 변화를 함께 확인할 필요가 커지고 있다.</p>
+<p>개별 PC의 현재 상태를 표시하는 하드웨어 모니터링 도구는 실시간 수치 표시에 초점을 둔다. 이를 여러 장비에 적용하려면 중앙 저장, 다중 장비 관리, 장기 이력 조회, 사용자별 접근 제어를 별도로 구성해야 한다. 원격 수집 시스템을 직접 구성하더라도 네트워크나 서버가 중단되면 그 사이의 데이터가 유실되거나, 재전송 과정에서 같은 데이터가 중복 저장되는 문제가 발생하기 쉽다.</p>
+<p>또한 PC마다 CPU·GPU 제조사, 드라이버, 펌웨어가 달라 노출되는 센서의 종류와 측정 범위가 다르다. 센서가 없는 항목을 0으로 표시하면 실제 측정값과 구분되지 않아 분석과 예측의 신뢰도를 떨어뜨리며, CPU 패키지 전력과 코어 전력처럼 포함 관계에 있는 값을 합산하면 소비전력을 과대평가하게 된다. 커널 드라이버가 필요한 센서는 Secure Boot와 메모리 무결성(HVCI) 같은 운영체제 보안 기능과 충돌하지 않는 방식으로 읽어야 한다.</p>
+<p>본 연구에서는 여러 Windows PC의 CPU·GPU 온도, 소비전력, 사용률, 클럭을 1초 단위로 수집하고 중앙 서버에서 저장·조회·예측하는 PC 텔레메트리 시스템을 설계·구현한다. 수집 서비스는 샘플을 로컬 SQLite 버퍼에 불변 배치로 고정한 뒤 같은 배치 ID로만 재전송하고, 서버는 멱등 원장과 샘플 단위 기본 키로 중복을 차단한다. 사용자는 웹 브라우저와 Windows 프로그램에서 동일한 대시보드로 현재 상태와 과거 이력을 확인하며, 서버는 60초 후 온도를 예측해 실제값과 비교한다.</p>
+<p>본 연구의 주요 기여는 다음과 같다. 첫째, 하드웨어 센서를 논리 센서 ID로 표준화하고 미지원·결측·오류를 0과 구분하는 1초 수집 서비스를 보안 기능을 해제하지 않는 조건에서 구현하였다. 둘째, 불변 배치와 멱등 원장을 결합하고, 실제 PC와 참조 API를 사용해 서버 30분 중단 중 관측한 샘플의 복구, 강제 종료와 응답 유실 시 중복 방지, 재부팅 후 자동 수집 재개를 각각 검증하였다. 셋째, 실행 중 갱신 주기를 바꿀 수 있고 오래된 응답을 차단하는 웹·앱 공통 대시보드를 구현하였다. 넷째, 데이터 누출을 방지하는 시간순 평가 규칙과 기준 모델 대비 채택 기준을 갖춘 온도 예측 평가 체계를 구축하였다.</p>
+<p>본 논문의 구성은 다음과 같다. Ⅱ장에서 관련 기술을 정리하고, Ⅲ장에서 시스템 요구사항과 각 구성 요소의 설계를 설명한다. Ⅳ장에서는 2026년 12월 2일까지의 구현 현황, 실제 PC 및 합성 데이터 기반 검증 결과, 서버 열 시뮬레이션 결과를 제시하고, Ⅴ장에서 결론과 향후 과제를 정리한다.</p>
+
+<h2>Ⅱ. 관련 연구 및 기술 배경</h2>
+<h3>2.1 Windows 하드웨어 센서 접근</h3>
+<p>Windows에서 CPU 온도와 전력은 모델별 레지스터(MSR)나 내장 컨트롤러를 통해 읽어야 하므로 커널 드라이버가 필요하다. 오픈소스 LibreHardwareMonitor는 CPU, GPU, 메인보드, 저장장치의 센서를 통합된 하드웨어·센서 트리로 제공하는 라이브러리이다[1]. 과거에는 WinRing0 드라이버를 사용했으나 보안 문제로 v0.9.5부터 서명된 PawnIO 드라이버로 교체되었다[1][2]. NVIDIA GPU의 온도·전력은 NVIDIA 드라이버가 제공하는 NVML로 읽으며, 이 경로에는 PawnIO가 필요하지 않다.</p>
+<p>다만 라이브러리가 제공하는 센서 식별자는 장치·드라이버 상태에 따라 개수가 변하고(본 연구의 실측에서 79개에서 95개), 서로 다른 센서가 같은 식별자를 공유하거나 128자를 넘는 경우도 있어 그대로 저장 키로 쓰기 어렵다. 따라서 수집 계층에서 안정적인 논리 식별자와 측정 범위 메타데이터를 별도로 관리해야 한다.</p>
+<h3>2.2 원격 수집과 멱등 재전송</h3>
+<p>네트워크를 통해 측정값을 전송하는 시스템은 응답 유실 시 같은 요청을 다시 보내야 하므로 '최소 한 번' 전달이 기본이 되며, 중복 없는 저장은 수신 측의 멱등 처리로 보장해야 한다[3][4]. 일반적인 방법은 클라이언트가 요청마다 고유 키를 부여하고 서버가 키별 최초 결과를 원장에 기록해 재요청에 같은 결과를 돌려주는 것이다. 이때 같은 키로 다른 내용을 보내거나, 다른 키로 이미 저장된 데이터를 보내는 경우를 구분해 거부해야 데이터 무결성이 유지된다.</p>
+<p>에지 장치에서는 전송 실패에 대비해 로컬 저장소에 데이터를 보관한다. SQLite의 WAL 모드는 동기화 수준을 FULL로 설정하면 프로세스 충돌이나 전원 차단 후에도 커밋된 트랜잭션을 보존하므로 이러한 버퍼에 적합하다[5]. 로컬 저장 용량은 유한하므로 상한과 초과 시 제거 정책, 그리고 제거된 범위를 서버 데이터와 구분해 기록하는 방법이 함께 필요하다.</p>
+<h3>2.3 단기 시계열 예측과 평가</h3>
+<p>단기 시계열 예측에서는 현재값을 그대로 미래값으로 쓰는 지속(persistence) 모델과 이동 평균이 강력한 기준선으로 알려져 있으며, 학습 모델은 이러한 기준선 대비 개선 여부로 평가해야 한다[6]. 시계열 데이터에 무작위 분할이나 일반 교차 검증을 적용하면 미래 정보가 학습에 섞여 성능이 과대평가될 수 있으므로, 시간 순서를 유지한 분할과 입력·정답 구간의 경계 처리가 필요하다[7]. 본 연구는 이러한 원칙을 평가 파이프라인의 규칙으로 고정하였다.</p>
+
+<h2>Ⅲ. 시스템 설계</h2>
+<h3>3.1 요구사항과 개발 범위</h3>
+<p>시스템은 여러 PC의 등록과 현재 상태·과거 데이터 조회, 네트워크·서버 장애 시 로컬 보관과 복구 후 전송, 웹과 Windows 프로그램의 동일한 대시보드, 실행 중 갱신 주기 변경, CPU·GPU 60초 후 온도 예측과 실제값 비교를 핵심 목표로 한다. 전력 예측은 기준 모델 대비 개선 여부를 평가한 뒤 제공 여부를 결정한다. Table 1은 영역별 출시 필수 기능이다.</p>
+<div class="tb"><table><tr><th>Area</th><th>Functions</th></tr>
+<tr><td>Agent</td><td>Sensor discovery, periodic collection, local buffer, batch upload, retry</td></tr>
+<tr><td>PC management</td><td>Registration code, device auth, naming, online status, revocation</td></tr>
+<tr><td>Dashboard</td><td>PC list, current values, history chart, forecast comparison, status</td></tr>
+<tr><td>Refresh</td><td>Always-visible control, run-time change, immediate apply, manual mode</td></tr>
+<tr><td>Model</td><td>Baselines, temperature model training and evaluation, versioning</td></tr>
+<tr><td>Deployment</td><td>Install/uninstall, service auto-start, manual update, server docs</td></tr>
+<tr><td>Operation</td><td>Logs, retention, backup/restore, supported-sensor guide</td></tr></table>
+<div class="tc">Table 1. Release-critical functions by area</div></div>
+<p>수집 대상은 CPU·GPU 온도, 지원되는 소비전력, 사용률, 클럭, 팬 속도이며 PSU, 팬·전력 자동 제어, 고장 시점 예측, Windows 외 운영체제는 범위에서 제외하였다. 초기 목표 규모는 등록 PC 10대이고 실제 PC 3대 이상에서 검증한다. 전력·팬 센서가 없는 PC에서도 나머지 기능은 동작해야 하며, 센서 온도는 발열 상태를 판단하는 지표일 뿐 발생 열량과 같지 않다는 점을 사용자에게 안내한다.</p>
+<p>개발은 3명이 5주 동안 주 단위 스프린트 5회로 진행하며, Windows 수집·서비스·설치(A), API·DB·인증·배포(B), 대시보드·분석·모델(C)로 역할을 나누었다. 전체 작업은 GitHub Projects에서 43개 작업 카드로 관리하고, 각 작업은 1~2일 안에 검토할 수 있는 단위로 나누었다. 병합 기준은 Pull Request에 대한 다른 팀원 1명의 검토와 GitHub Actions 자동 검사 통과로 정하였다. Table 2는 스프린트별 목표이다.</p>
+<div class="tb"><table><tr><th>Sprint</th><th>Goal</th></tr>
+<tr><td>S1</td><td>Real data from 2 PCs stored and shown on web and Windows app</td></tr>
+<tr><td>S2</td><td>Collection and upload recover after reboot and server outage</td></tr>
+<tr><td>S3</td><td>Installable build; compare actual values with temperature forecast</td></tr>
+<tr><td>S4</td><td>72-hour operation on 3+ PCs; release candidate v0.1.0-rc1</td></tr>
+<tr><td>S5</td><td>Defect fixes and public release v0.1.0</td></tr></table>
+<div class="tc">Table 2. Five-week sprint plan</div></div>
+
+<h3>3.2 전체 구조</h3>
+<p>제안 시스템은 Windows 수집 서비스, 로컬 SQLite 버퍼, FastAPI 수집·조회 서버[8], PostgreSQL 데이터베이스[9], 예측 작업자, React/TypeScript 공통 대시보드 및 WebView2 기반 Windows 프로그램으로 구성된다(Fig. 1). 센서 수집 서비스는 Windows 호스트에서 실행되며, 프로그램 창을 닫아도 수집을 계속한다. Table 3은 구성 요소별 기술과 책임이다.</p>
+<figure><img src="img_p3_1.png" alt="Fig. 1"><figcaption>Fig. 1. Architecture of the proposed multi-PC telemetry and forecasting system</figcaption></figure>
+<div class="tb"><table><tr><th>Component</th><th>Technology</th><th>Responsibility</th></tr>
+<tr><td>Collector service</td><td>C#/.NET 10, LHM 0.9.6</td><td>Sensor access, upload</td></tr>
+<tr><td>Windows app</td><td>.NET WPF, WebView2</td><td>Dashboard host, status</td></tr>
+<tr><td>Local buffer</td><td>SQLite (WAL)</td><td>Unsent data storage</td></tr>
+<tr><td>API</td><td>Python, FastAPI</td><td>Auth, ingestion, query</td></tr>
+<tr><td>Database</td><td>PostgreSQL 16</td><td>Devices, data, models</td></tr>
+<tr><td>Web UI</td><td>React, TypeScript</td><td>Shared dashboard</td></tr>
+<tr><td>Analysis</td><td>Python (standard library)</td><td>Baselines, ridge evaluation</td></tr>
+<tr><td>Runtime / CI</td><td>Docker Compose, Actions</td><td>Deploy, build, test</td></tr></table>
+<div class="tc">Table 3. Technology stack</div></div>
+<p>처리 주기는 서로 분리하였다(Table 4). 화면 주기를 변경해도 센서 수집·서버 전송·모델 실행 주기는 바뀌지 않으며, 최소 조회 간격은 정상 수집 시의 전송 간격과 같은 3초로 제한한다. 화면 조회마다 모델을 다시 실행하지 않고, 작업자가 미리 생성해 저장한 예측값을 조회한다.</p>
+<div class="tb"><table><tr><th>Process</th><th>Default</th><th>Changed by</th></tr>
+<tr><td>Sensor sampling</td><td>1 s</td><td>Agent config</td></tr>
+<tr><td>Server upload</td><td>1 batch per 3 samples (~3 s)</td><td>Agent config</td></tr>
+<tr><td>Screen query</td><td>5 s (options 3/5/10/30 s, manual)</td><td>User, at run time</td></tr>
+<tr><td>Forecast generation</td><td>Every 10 s</td><td>Server config</td></tr>
+<tr><td>Forecast target</td><td>+60 s temperature</td><td>Model config</td></tr></table>
+<div class="tc">Table 4. Separation of processing periods</div></div>
+
+<h3>3.3 수집·시각 데이터 계약</h3>
+<p>에이전트, 서버, 대시보드가 같은 의미로 데이터를 다루도록 개발 첫 주에 수집·시각 API 계약(v0.1.0-draft.2)을 정의하였다. 전송은 HTTPS·UTF-8 JSON이며 장비 토큰은 Authorization 헤더로만 전달하고 URL·본문·로그에 기록하지 않는다. 알 수 없는 필드, 중복 키, NaN/Infinity, 잘못된 타입은 거부하고, 시각은 초의 소수부를 6자리로 고정한 UTC 문자열(YYYY-MM-DDThh:mm:ss.ffffffZ)로 표기한다. Table 5는 주요 필드이다.</p>
+<div class="tb"><table><tr><th>Field</th><th>Rule</th></tr>
+<tr><td>boot_session_id</td><td>UUID per OS boot; kept across service restarts</td></tr>
+<tr><td>batch_id</td><td>UUID v4; issued and frozen in one SQLite transaction</td></tr>
+<tr><td>sensor_config_id</td><td>Immutable sensor set; one config per batch</td></tr>
+<tr><td>sample_seq</td><td>Increasing within a boot; never reused, gaps allowed</td></tr>
+<tr><td>observed_at</td><td>Wall-clock UTC of observation; kept as reported</td></tr>
+<tr><td>monotonic_ms</td><td>Interrupt time excluding sleep</td></tr>
+<tr><td>quality</td><td>ok / unsupported / missing / error</td></tr>
+<tr><td>value</td><td>Finite number only when ok; otherwise null</td></tr>
+<tr><td>received_at</td><td>Set by server on first receipt</td></tr></table>
+<div class="tc">Table 5. Key fields of the telemetry contract</div></div>
+<p>샘플은 (장비, 부팅 세션, 순번)으로, 개별 측정은 여기에 센서 ID를 더해 식별한다. 센서 추가·제거·지원 상태 변경 시 새 sensor_config_id를 발급하고 기존 구성은 수정·삭제하지 않으며, 서버는 배치가 참조한 과거 구성으로 검증한다. 구성 등록이 서버에 아직 도착하지 않으면 409 SENSOR_CONFIG_PENDING(재시도 가능)을 반환하여 에이전트가 원래 배치를 그대로 다시 보내게 한다.</p>
+
+<h3>3.4 센서 수집 에이전트</h3>
+<p>수집 서비스는 C#/.NET 10과 LibreHardwareMonitorLib 0.9.6으로 구현하였다. 원천 센서는 (식별자, 종류, 이름) 세 값을 묶어 찾고, cpu0/package/temp와 같은 논리 센서 ID 15개(CPU 8개, GPU 7개)로 매핑한다(Table 6). 하드웨어 지문과 component_id의 대응을 저장해 두고, 같은 슬롯에 다른 부품이 장착되면 gpu0-r2처럼 새 ID를 발급해 과거 데이터와 섞이지 않게 한다.</p>
+<div class="tb"><table><tr><th>Logical sensor ID</th><th>Unit</th><th>Note</th></tr>
+<tr><td>cpu0/package/temp</td><td>°C</td><td>PawnIO required</td></tr>
+<tr><td>cpu0/core-max/temp</td><td>°C</td><td>PawnIO required</td></tr>
+<tr><td>cpu0/package/power</td><td>W</td><td>No driver at config → unsupported; driver lost → error</td></tr>
+<tr><td>cpu0/cores/power</td><td>W</td><td>Part of package; never summed</td></tr>
+<tr><td>cpu0/total/load</td><td>%</td><td>No driver needed</td></tr>
+<tr><td>cpu0/core-max/load</td><td>%</td><td>No driver needed</td></tr>
+<tr><td>cpu0/core-max/clock</td><td>MHz</td><td>Max of P/E cores</td></tr>
+<tr><td>cpu0/fan</td><td>rpm</td><td>Not exposed on laptop</td></tr>
+<tr><td>gpu0/core/temp</td><td>°C</td><td>NVIDIA via NVML</td></tr>
+<tr><td>gpu0/hotspot/temp</td><td>°C</td><td></td></tr>
+<tr><td>gpu0/board/power</td><td>W</td><td>NVML board power</td></tr>
+<tr><td>gpu0/core/load</td><td>%</td><td></td></tr>
+<tr><td>gpu0/core/clock</td><td>MHz</td><td></td></tr>
+<tr><td>gpu0/memory/clock</td><td>MHz</td><td></td></tr>
+<tr><td>gpu0/fan</td><td>rpm</td><td>Not exposed on laptop</td></tr></table>
+<div class="tc">Table 6. Logical sensor mapping</div></div>
+<p>1초 루프는 PeriodicTimer로 동작하며 관측 직전에 UTC 벽시계와 절전 제외 단조 시간을 함께 기록한다. 시작 직후 두 번의 읽기는 워밍업으로 버리고, 주기가 지연되면 다음 틱으로 넘어가 밀린 읽기를 몰아서 하지 않는다. 절전 포함 시계와 절전 제외 시계의 차이가 1초 이상이면 suspend_resume, 벽시계와 절전 포함 시계의 차이가 2초 이상이면 clock_jump 이벤트를 기록하고, 절전을 가로지르는 배치가 생기지 않도록 대기 샘플을 먼저 고정한다.</p>
+<p>부팅 세션은 레지스트리의 BootId로 판별하여 재부팅 시 새 세션과 순번 0을, 서비스 재시작 시 기존 세션을 유지한다. 순번은 600개 단위로 미리 예약해 디스크에 기록하므로 강제 종료 후 재시작해도 순번이 재사용되지 않는다. 한 장치의 읽기 예외는 해당 장치 센서만 error로 표시하고 전체 수집은 계속하며, 드라이버가 끊기면 CPU 전력을 0 대신 error/driver_unavailable로 보고한다.</p>
+
+<h3>3.5 로컬 버퍼와 불변 배치 재전송</h3>
+<p>Fig. 2는 로컬 배치의 수명주기이다. 수집한 샘플은 즉시 WAL 모드(synchronous=FULL)의 SQLite 버퍼에 커밋되고, 3개(3초)가 모이면 같은 트랜잭션에서 배치 ID 발급, 1 MiB·3,600개 상한에 따른 분할, 정규화된 본문 생성, SHA-256 계산을 마친 불변 배치로 고정된다. 데이터베이스 트리거가 고정된 배치의 ID, 순번 범위, 관측 시각, 해시 수정을 차단하므로 재전송 시 항상 동일한 ID와 본문이 전송된다.</p>
+<figure><img src="img_p4_1.png" alt="Fig. 2"><figcaption>Fig. 2. Lifecycle of an immutable local batch</figcaption></figure>
+<p>업로더는 가장 오래된 대기 배치 한 건씩만 전송하며 실패한 배치를 건너뛰지 않는다. 응답별 처리는 Table 7과 같다. 재시도 폭주를 막기 위해 한 번에 한 요청만 보내고, 서버의 Retry-After가 더 길면 최대 5분까지 따른다. 장애 시작과 복구는 upload_retrying·upload_recovered 이벤트로 한 번씩만 기록한다.</p>
+<div class="tb"><table><tr><th>Response</th><th>Agent action</th></tr>
+<tr><td>200</td><td>Mark sent, delete body; keep ledger row 24 h</td></tr>
+<tr><td>Network error, 429, 5xx</td><td>Retry same batch with backoff</td></tr>
+<tr><td>409 SENSOR_CONFIG_PENDING</td><td>Register config, resend batch</td></tr>
+<tr><td>401, 403</td><td>Pause upload; keep collecting</td></tr>
+<tr><td>409 conflict, 413, 422</td><td>Quarantine batch for inspection</td></tr></table>
+<div class="tc">Table 7. Upload response handling</div></div>
+<p>고정 후 24시간이 지나거나 미전송 본문의 합이 500 MB를 넘으면, 1분마다 고정 순서대로 오래된 배치를 제거하고, 제거한 범위를 gaps 테이블(30일 보관), buffer_pruned 이벤트, 공개 상태 파일에 기록한다. 업로더가 전송 중인 배치는 결과가 기록될 때까지 제거 대상에서 제외해 서버가 수락한 데이터를 누락으로 기록하지 않는다. 버퍼를 열 때 quick_check로 손상을 검사하고, 손상 파일은 보존한 채 새로 만든다.</p>
+
+<h3>3.6 수집 서버와 데이터 저장</h3>
+<p>서버는 Python FastAPI와 PostgreSQL 16으로 구성하고 Docker Compose로 실행한다. ingestion_batches의 (장비, 배치 ID) 기본 키가 배치 유일성을, ingestion_samples의 (장비, 부팅 세션, 순번) 기본 키가 다른 배치 ID를 통한 샘플 중복을 막는다. 장비별 트랜잭션 advisory lock으로 동시 요청을 정렬하고, 원장·샘플 키·측정값·재집계 큐를 하나의 트랜잭션으로 커밋한 뒤에만 200을 반환한다.</p>
+<p>같은 배치를 다시 받으면 원장에 저장된 최초 응답을 그대로 반환하고, 같은 배치 ID로 본문을 바꾸면 BATCH_CONFLICT, 새 배치 ID로 기존 샘플을 보내면 SAMPLE_CONFLICT로 전체를 거부한다. 측정값은 서버 수신 시각 기준 UTC 일별 파티션에 저장하며[9], 오늘부터 3일 뒤까지의 파티션을 매시간 미리 생성한다. 파티션이 없으면 기본 파티션으로 우회하지 않고 503으로 롤백해 클라이언트가 같은 배치를 재시도하게 한다. Table 8은 주요 테이블이다.</p>
+<div class="tb"><table><tr><th>Table</th><th>Contents</th></tr>
+<tr><td>users / machines</td><td>Users, registered PCs, ownership</td></tr>
+<tr><td>device_credentials</td><td>Token hash, expiry, revocation</td></tr>
+<tr><td>sensor_configs</td><td>Immutable sensor sets per device</td></tr>
+<tr><td>ingestion_batches / samples</td><td>Idempotent ledger, sample keys</td></tr>
+<tr><td>measurements</td><td>Values by day partition</td></tr>
+<tr><td>forecast_models / targets</td><td>Training run, evaluation, version, active target</td></tr>
+<tr><td>predictions</td><td>Created/target time, value, model</td></tr></table>
+<div class="tc">Table 8. Main database tables</div></div>
+<p>PC 10대에서 PC당 센서 12개를 1초마다 수집해 센서별 행으로 저장하면 하루 10,368,000행이 생성된다. 배치 전송은 통신 횟수를 줄일 뿐 데이터량을 줄이지 않으므로 Table 9의 보존 정책과 집계를 설계하였다. 지연 도착 데이터가 커밋되면 같은 트랜잭션에서 해당 구간을 재집계 대상으로 등록하고, 작업자가 원시 데이터로 집계를 다시 계산해 upsert한다. 재집계가 끝나기 전에는 원시 파티션을 삭제하지 않는다.</p>
+<div class="tb"><table><tr><th>Data</th><th>Retention</th></tr>
+<tr><td>Raw 1 s data</td><td>7 days</td></tr><tr><td>10 s aggregate</td><td>30 days</td></tr>
+<tr><td>1 min aggregate</td><td>90 days</td></tr><tr><td>Local unsent buffer</td><td>24 h or 500 MB</td></tr></table>
+<div class="tc">Table 9. Retention policy</div></div>
+
+<h3>3.7 장비 등록·인증·접근 제어</h3>
+<p>Fig. 3은 장비 등록과 인증 흐름이다. 사용자가 웹에서 10분 유효 일회용 등록 코드를 발급받아 Windows 프로그램에 입력하면, 서버는 machine_id와 48바이트 난수 장비 토큰(90일 만료)을 발급한다. 코드는 24바이트 난수이며 코드와 토큰 모두 SHA-256 해시만 저장한다. 사용자 세션과 장비 토큰은 서로 다른 테이블에서 인증하고, 사용자 ID 헤더는 신뢰하지 않는다. Table 10은 등록 관련 API이다.</p>
+<figure><img src="img_p5_1.png" alt="Fig. 3"><figcaption>Fig. 3. Device registration and authentication flow</figcaption></figure>
+<div class="tb"><table><tr><th>Request</th><th>Result</th></tr>
+<tr><td>POST /v1/registration-codes</td><td>10 min one-time code</td></tr>
+<tr><td>POST /v1/device/registrations</td><td>machine_id, token, expiry</td></tr>
+<tr><td>POST /v1/machines/{id}/reissue</td><td>Replacement code</td></tr>
+<tr><td>POST /v1/machines/{id}/revoke</td><td>Revoke all tokens</td></tr>
+<tr><td>POST /v1/machines/{id}/delete</td><td>Soft delete + revoke</td></tr></table>
+<div class="tc">Table 10. Registration and credential API</div></div>
+<p>코드 발급은 소유자당 시간당 10개로 제한하고, 비밀값을 담은 응답에는 Cache-Control: no-store를 붙인다. 성공한 발급·등록·재발급·회수·삭제는 감사 테이블에 기록하되 비밀값은 남기지 않는다. API 데이터베이스 역할에는 필요한 테이블의 최소 권한만 부여하고 감사 기록의 수정·삭제 권한은 주지 않았다. 조회 API는 소유자의 PC만 목록에 포함하고 다른 사용자나 삭제된 PC의 상세 조회에는 404를 반환하며, 마지막 수신 후 120초가 지나면 PC를 오프라인으로 표시한다.</p>
+
+<h3>3.8 Windows 서비스와 프로그램</h3>
+<p>수집 서비스는 .NET Windows 서비스[10]로 구현하였으며 LocalSystem 계정으로 자동 시작되고, 실패 시 서비스 제어 관리자(SCM)가 60·60·300초 간격으로 다시 시작한다. 사전 실측 결과 LocalService 계정으로는 CPU 센서를 읽을 수 없어 LocalSystem을 선택하였고, 대신 토큰 권한을 SeChangeNotifyPrivilege 하나로 줄였다. 상태 폴더는 SYSTEM·Administrators만 접근하도록 상속을 끊고, 일반 사용자는 공개 상태 파일만 읽을 수 있다. 서비스 시작·종료·실패와 접근 점검 결과는 Windows 이벤트 로그에 남기고, 정상 종료 시에는 수집 취소 → 배치 고정 → 마무리 전송(2초) → SQLite 닫기를 5초 안에 마친다.</p>
+<p>Windows 프로그램은 .NET WPF 셸에 WebView2[11]로 공통 대시보드를 표시한다. 대시보드 주소는 https만 허용하고(루프백 http 예외), 인증 정보가 담긴 쿼리는 거부하며, 같은 출처만 셸 안에서 연다. 상단 상태 줄에는 수집 서비스 상태, 서버 연결, 전송 대기 배치 수를 5초마다 표시하고, 서버에 연결할 수 없으면 대시보드 대신 로컬 대기 데이터 수와 [다시 연결] 버튼을 보여준다. 셸은 장비 토큰에 접근하지 않으며, 창을 닫아도 수집 서비스는 계속 동작한다.</p>
+
+<h3>3.9 공통 대시보드와 실시간 갱신 제어</h3>
+<p>대시보드는 React/TypeScript로 구현한 단일 코드베이스를 웹 브라우저와 Windows 프로그램이 공유한다. 최초 실행 팝업 없이 기본 5초로 갱신하고, 상단의 갱신 제어에서 3·5·10·30초 또는 수동 모드를 언제든 선택해 즉시 적용한다. 선택값은 각 클라이언트의 로컬 저장소에 보관되며, 설정을 바꿔도 선택 PC, 조회 기간, 차트 확대 구간, 스크롤 위치는 유지된다.</p>
+<p>공통 조회 스케줄러는 단조 시간(performance.now())과 타이머 하나, 현재값·과거 조회가 공유하는 실행 슬롯 하나로 동작한다. 주기를 바꾸면 기존 예약을 제거하고 진행 중인 요청이 없을 때만 즉시 조회하며, 요청이 설정 주기보다 오래 걸려도 밀린 요청을 쌓지 않는다. PC나 조회 조건이 바뀐 뒤 도착한 오래된 응답은 응답 버전과 취소 신호로 버린다. 숨겨진 탭이나 최소화된 앱에서는 가시성 신호에 따라 자동 조회를 중지하도록 설계하였으나, 실제 WebView2 창의 최소화 처리는 아직 결함이 있다(4.9절). 자동 모드에서 실패하면 기존 데이터를 유지한 채 선택 주기부터 최대 60초까지 재시도 간격을 늘린다(5초 선택 시 5→10→20→40→60초).</p>
+<p>과거 차트는 Table 11과 같이 조회 기간에 따라 해상도를 선택하고, 첫 응답의 커서를 이용해 이후에는 증분만 받아 전송량을 제한한다. 평균값은 실제값과 구분해 표시하고 표본 수, 관측·수신·집계 갱신 시각을 함께 제공한다. 값이 null이거나 품질이 missing·unsupported·error인 구간은 0으로 바꾸지 않고 선을 끊어 표시한다.</p>
+<div class="tb"><table><tr><th>Range</th><th>Resolution</th></tr>
+<tr><td>1 h, 6 h</td><td>Raw (1 s)</td></tr><tr><td>24 h</td><td>10 s aggregate</td></tr>
+<tr><td>7 days</td><td>1 min aggregate</td></tr><tr><td>30 days</td><td>5 min (rolled up)</td></tr>
+<tr><td>90 days</td><td>1 h (rolled up)</td></tr></table>
+<div class="tc">Table 11. History chart resolution by range</div></div>
+
+<h3>3.10 60초 온도 예측 및 평가 설계</h3>
+<p>예측 대상은 Table 12와 같다. 기준 모델로 현재값 유지와 직전 300초 이동 평균을 구현하고, 과거 값·구간 평균·최대·변화율 특징을 이용한 PC·대상별 릿지 회귀 모델과 비교한다. 선택 입력 특징은 학습 구간의 가용률(90% 이상)로 PC·대상별로 정한다. PC별 모델을 우선 적용하고 데이터가 부족하면 기준 모델을 사용하며, 모델 버전과 평가 결과를 저장해 활성 모델을 선택한다. 예측 작업자는 10초마다 등록된 PC·센서의 60초 후 값을 생성하고, 사용한 모델 버전과 기준 모델 전환 또는 예측 불가 사유를 함께 저장한다.</p>
+<div class="tb"><table><tr><th>Target</th><th>Input (last 5 min)</th><th>Output</th></tr>
+<tr><td>CPU temp.</td><td>Temp; optional power, load, clock</td><td>+60 s temp.</td></tr>
+<tr><td>GPU temp.</td><td>Temp; optional power, load, fan</td><td>+60 s temp.</td></tr>
+<tr><td>CPU/GPU power</td><td>Power, load, clock</td><td>Next 60 s mean (deferred)</td></tr></table>
+<div class="tc">Table 12. Forecast targets</div></div>
+<p>평가는 학습 5일·검증 1일·독립 최종 평가 48시간 이상의 시간순 분할을 사용한다. 입력 5분 창과 60초 정답이 분할 경계를 넘지 않게 하고, 전처리 기준은 학습 데이터에서만 계산하며, 절전·재부팅으로 생긴 긴 공백은 보간으로 잇지 않는다. 기준선은 검증 MAE로만 선택하고 최종 평가 구간은 모델·설정을 고정한 뒤 한 번만 사용한다. 고정 이후 추가 튜닝을 하면 해당 최종 구간을 폐기하고 새 48시간을 다시 확보한다.</p>
+<p>부하 상태별 오차를 평가하기 위해 Fig. 4의 고정 수집 시나리오를 정의하였다. 한 세션은 유휴 → CPU 부하 → 냉각 → GPU 부하 → 냉각의 5개 구간(각 10분, 총 50분)이며, 독립 전환은 CPU 2회·GPU 2회이다. 각 세션과 전환에 고유 ID를 부여하고 작업 종류, 팬 설정, 시작·종료 시각을 라벨링하며, 온도 한계나 오류가 발생하면 즉시 중단하고 그 사유를 기록한다.</p>
+<figure><img src="img_p6_1.png" alt="Fig. 4"><figcaption>Fig. 4. Fixed load-transition collection scenario (one 50-min session)</figcaption></figure>
+<p>학습 모델의 채택 기준은 Table 13과 같다. 기준을 만족하지 못하거나 데이터가 부족하면 기준 모델로 출시한다. 전력 예측은 실제 PC의 전력 센서 지원 증거와 온도 모델의 실측 평가가 확보될 때까지 이번 출시 범위에서 보류하였다.</p>
+<div class="tb"><table><tr><th>Criterion</th><th>Threshold</th></tr>
+<tr><td>Overall MAE vs. baseline</td><td>≥ 10% improvement</td></tr>
+<tr><td>High-load / transition MAE</td><td>≤ 5% degradation each</td></tr>
+<tr><td>Independent transitions</td><td>≥ 10 valid, labeled per PC and target in final window</td></tr>
+<tr><td>Baseline MAE too small</td><td>&lt; 0.1 °C keeps baseline</td></tr>
+<tr><td>Data split</td><td>5 d / 1 d / 48 h, in time order</td></tr></table>
+<div class="tc">Table 13. Model adoption criteria</div></div>
+
+<h2>Ⅳ. 구현 및 검증 결과</h2>
+<h3>4.1 검증 환경</h3>
+<p>실제 장비 검증은 Table 14의 노트북(PC-A)에서 수행하였다. Secure Boot, HVCI, 취약 드라이버 차단 목록, Defender 실시간·변조 방지 보호를 모두 켠 상태에서 검증했으며, 이 기능들을 해제하거나 구형 WinRing0 드라이버를 우회 설치하는 방식은 사용하지 않았다. 서버는 테스트용 참조 API와 실제 FastAPI/PostgreSQL 16(Docker Compose) 두 경로로 검증하였으며, 아래에서 각 시험의 경로를 구분해 표기한다.</p>
+<div class="tb"><table><tr><th>Item</th><th>Value</th></tr>
+<tr><td>CPU / GPU</td><td>Intel Core Ultra 9 185H / RTX 4060 Laptop</td></tr>
+<tr><td>OS</td><td>Windows 11 Pro 26200 x64</td></tr>
+<tr><td>Security</td><td>Secure Boot, HVCI, Defender on</td></tr>
+<tr><td>Driver</td><td>PawnIO 2.2.0 (WHCP-signed)</td></tr>
+<tr><td>Build</td><td>.NET SDK 10.0.300, self-contained</td></tr>
+<tr><td>Library</td><td>LibreHardwareMonitorLib 0.9.6</td></tr>
+<tr><td>Server</td><td>Reference API; FastAPI, PostgreSQL 16, Compose</td></tr></table>
+<div class="tc">Table 14. Test environment (PC-A)</div></div>
+<h3>4.2 자동 검사</h3>
+<p>각 구성 요소는 가상 센서와 가짜 시계, 전용 테스트 데이터베이스를 이용한 자동 검사를 갖추고 있으며, PR마다 GitHub Actions에서 실행된다(Table 15). 에이전트 검사에는 계약 해시 벡터 재현, 센서 매핑, 장치 예외 격리, 드라이버 끊김, GPU 제거·교체, 1시간 절전, 벽시계 역행, 재부팅, 3,601개 샘플 분할, 응답 코드 12종 처리, 강제 종료 후 버퍼 복원이 포함된다.</p>
+<p>모델 평가 도구는 합성 데이터로 기준 모델·온도 모델·최종 재평가 검사 29개를 통과하였으나, 합성 결과는 실측 성능으로 사용하지 않았다. 일부 PR의 원격 검사는 계정의 결제 한도 문제로 실행되지 않아 로컬 검사 결과와 구분해 기록하였다.</p>
+<div class="tb"><table><tr><th>Suite</th><th>Passed</th><th>Status</th></tr>
+<tr><td>Agent (collector, buffer)</td><td>60/60</td><td>Merged</td></tr>
+<tr><td>Windows shell</td><td>51/51</td><td>Merged</td></tr>
+<tr><td>Service lifecycle (S2-02)</td><td>V1–V5</td><td>In review</td></tr>
+<tr><td>Access control, aggregation</td><td>53</td><td>In review</td></tr>
+<tr><td>Forecast store, worker</td><td>33</td><td>In review</td></tr>
+<tr><td>Session expiry</td><td>54</td><td>In review</td></tr>
+<tr><td>Model evaluation (synthetic)</td><td>29</td><td>In review</td></tr></table>
+<div class="tc">Table 15. Automated test results</div></div>
+<h3>4.3 센서 지원 현황</h3>
+<p>Table 16은 PC-A에서 관측한 논리 센서 지원 결과이다. 15개 논리 센서 중 13개가 지원되었으며, 노트북 특성상 CPU·GPU 팬 회전수는 펌웨어에서 노출되지 않아 미지원으로 기록하였다. 드라이버가 없는 일반 사용자 권한에서는 CPU 온도·클럭이 null, 전력이 0으로 읽혔으며, 이를 unsupported로 처리해 0이 실제 측정값으로 저장되지 않게 하였다. 서비스 계정별 실측에서 관리자와 LocalSystem은 모든 지원 센서를 읽었지만 LocalService는 CPU 센서를 읽지 못했다.</p>
+<div class="tb"><table><tr><th>Sensor group</th><th>Unit</th><th>PC-A</th></tr>
+<tr><td>CPU / GPU temperature</td><td>°C</td><td>Supported</td></tr>
+<tr><td>CPU pkg. / GPU board power</td><td>W</td><td>Supported</td></tr>
+<tr><td>CPU / GPU load, clock</td><td>%, MHz</td><td>Supported</td></tr>
+<tr><td>CPU / GPU fan</td><td>rpm</td><td>Unsupported</td></tr>
+<tr><td>Logical sensors (total)</td><td>–</td><td>13 / 15</td></tr></table>
+<div class="tc">Table 16. Logical sensor support on PC-A</div></div>
+<h3>4.4 1초 수집 정확도</h3>
+<p>Table 17은 PC-A에서 수집 에이전트를 실행해 서버까지 전송한 결과이다. 참조 API 10분 실행에서는 598개 샘플이 모두 수락되었고, 실제 FastAPI/PostgreSQL 경로 10분 실행에서는 599개 샘플(측정 8,985행)이 중복과 누락 없이 저장되었다. 정시 판단 범위는 1,000 ± 100 ms이며, 샘플 간격은 참조 API 시험에서 984~1,017 ms(597/597), PostgreSQL 시험에서 984~1,015 ms(598/598)로 정시 비율 100%를 기록하였다. 지원 센서의 정상(ok) 비율도 100%였다. 구성 등록을 일부러 5초 늦춘 경우에도 SENSOR_CONFIG_PENDING 응답 1회 후 같은 배치가 수락되었다.</p>
+<div class="tb"><table><tr><th>Run</th><th>Backend</th><th>Accepted</th><th>Dup.</th><th>On-time</th></tr>
+<tr><td>10 min</td><td>Reference API</td><td>598/598</td><td>0</td><td>100%</td></tr>
+<tr><td>60 s</td><td>PostgreSQL</td><td>58/58</td><td>0</td><td>100%</td></tr>
+<tr><td>10 min</td><td>PostgreSQL</td><td>599/599</td><td>0</td><td>100%</td></tr>
+<tr><td>Standby resume</td><td>PostgreSQL</td><td>298/298</td><td>0</td><td>100%</td></tr>
+<tr><td>Restart, same boot</td><td>Reference API</td><td>–</td><td>0</td><td>100%*</td></tr></table>
+<div class="tc">Table 17. Field validation of 1-second collection on PC-A (*within uninterrupted segments)</div></div>
+<p>실제 Modern Standby 절전 실험에서는 약 14.7분(881,752 ms)의 절전을 suspend_resume 이벤트로 1회 감지하였다. 같은 기간 벽시계 경과는 882,757 ms, 단조 시간 경과는 1,005 ms로 절전 구간이 단조 시간에서 정확히 제외되었고, 절전을 가로지르는 배치는 0건, clock_jump 오탐도 0건이었다. 60초 실행의 DB 검사에서는 ok 754행이 모두 값을 가졌고 unsupported 116행은 모두 NULL로 저장되었다. 같은 배치를 다시 보내면 최초와 동일한 200 응답이, 같은 ID로 값을 바꾸면 BATCH_CONFLICT, 새 ID로 같은 샘플을 보내면 SAMPLE_CONFLICT가 반환되었다.</p>
+<h3>4.5 장애 복구 및 중복 방지</h3>
+<p>Table 18은 실제 에이전트에 참조 API를 연결하고 장애를 주입한 결과이다. 모든 시나리오에서 서버 원장의 배치 ID 집합과 SHA-256이 에이전트 전송 원장과 일치하는지, 서버 샘플 중복이 0인지, 제거된 범위가 서버 데이터와 겹치지 않는지를 공통으로 검사하였다. 참조 API를 30분(1,800.1초) 중지하고 중지 15분째 에이전트를 강제 종료·재시작한 R1에서는 재시작 시 대기 배치 301개와 미고정 샘플 2개가 복원되었다. 약 7초의 프로세스 재시작 공백을 제외하고 장애 중 관측한 1,793개 샘플이 모두 수락되었다. 서버의 배치 648개·샘플 1,941개·측정 29,115행은 전송 원장과 일치하였다.</p>
+<div class="tb"><table><tr><th>Scenario</th><th>Injected fault</th><th>Result</th></tr>
+<tr><td>R1 Server outage</td><td>30 min stop + kill</td><td>0 dup</td></tr>
+<tr><td>R2 Process kill</td><td>Forced kill ×3</td><td>0 dup</td></tr>
+<tr><td>R3 Response loss</td><td>No response ×10</td><td>10/10 OK</td></tr>
+<tr><td>R4 Age cap</td><td>120 s cap, 360 s stop</td><td>216 pruned</td></tr>
+<tr><td>R5 Size cap</td><td>150 kB cap, 300 s stop</td><td>168 pruned</td></tr>
+<tr><td>R6 Regression</td><td>60 s ×2 with restart</td><td>0 dup</td></tr></table>
+<div class="tc">Table 18. Results of fault-injection tests (reference API)</div></div>
+<p>서버가 커밋 후 응답 없이 연결을 끊는 응답 유실 10회(R3)에서는 에이전트가 같은 배치 ID로 재요청하여 10회 모두 저장된 200 응답을 받았다. 상한을 120초·150 kB로 낮춘 R4·R5에서는 오래된 미전송 샘플부터 각각 216개·168개가 제거되고 제거 범위가 기록되었으며, 서버 순번과 제거 범위를 합치면 수집 범위 전체가 빠짐없이 설명되었다. 순번 구멍은 재시작 시 예약 블록을 건너뛴 경우로만 나타났다.</p>
+<p>FastAPI/PostgreSQL 서버 단독 검사(Table 19)에서는 동일 배치 8건을 동시에 보내도 배치·샘플·측정이 각각 한 번만 저장되었고, 커밋 후 응답 전달을 끊은 배치를 다음 UTC 날짜에 재전송해도 행 수가 유지되었다. 수신일 파티션이 없을 때는 503과 함께 어떤 행도 남지 않았다. 실제 에이전트와 PostgreSQL 서버를 연결한 30분 장애 시험은 후속 과제로 남아 있다.</p>
+<div class="tb"><table><tr><th>Case</th><th>Result</th></tr>
+<tr><td>Same batch ×8 concurrently</td><td>1 batch, 1 sample, 3 rows</td></tr>
+<tr><td>Reply lost, resend next day</td><td>Stored 200, rows kept</td></tr>
+<tr><td>Changed body / new ID</td><td>BATCH_CONFLICT / SAMPLE_CONFLICT</td></tr>
+<tr><td>Missing day partition</td><td>503, 0 rows</td></tr>
+<tr><td>120 s without data</td><td>Online → offline</td></tr>
+<tr><td>Other user's PC</td><td>Hidden in list, 404</td></tr></table>
+<div class="tc">Table 19. Server-side ingestion and query tests</div></div>
+<h3>4.6 서비스 수명주기와 재부팅</h3>
+<p>설치된 서비스로 Table 20의 수명주기 시험을 수행하였다(검토 중인 S2-02). 서비스 프로세스를 강제 종료하면 60.6초 뒤 SCM이 자동으로 다시 시작하고 비정상 종료를 감지하였으며, 토큰 파일을 치우면 수집은 계속한 채 전송만 멈췄다가 복원 후 자동으로 재개되었다. 상태 폴더 쓰기를 거부하면 원인을 이벤트 로그에 남기고 종료 코드 1로 끝나 SCM이 재시도했으며, 권한을 되돌리자 수동 조작 없이 복구되었다. 재부팅 전 수명주기 검사에서 서버 원장(49배치·146샘플)과 버퍼(전송 49·대기 0·격리 0)는 일치하였다.</p>
+<div class="tb"><table><tr><th>Case</th><th>Result</th></tr>
+<tr><td>Clean install</td><td>LocalSystem, auto start, 1 privilege</td></tr>
+<tr><td>Stop with pending data</td><td>Stopped in 2.27 s, sent later</td></tr>
+<tr><td>taskkill /F</td><td>SCM restart after 60.6 s</td></tr>
+<tr><td>Close app window</td><td>Service PID unchanged</td></tr>
+<tr><td>Token file removed</td><td>Upload paused, then resumed</td></tr>
+<tr><td>Folder write denied</td><td>Logged, exit 1, SCM retry</td></tr>
+<tr><td>Windows reboot</td><td>First sample 23.1 s after boot</td></tr></table>
+<div class="tc">Table 20. Service lifecycle tests on PC-A</div></div>
+<p>별도의 Windows 재부팅 시험(참조 API)에서는 마지막 부팅 18.8초 뒤 서비스가 시작되고 23.1초 뒤 첫 샘플이 기록되었다. 새 부팅 세션은 순번 0부터 시작했고 이전 세션은 정상 종료로 기록되었다. 서비스는 첫 사용자 로그인보다 8.8초 먼저 시작했으며, 첫 샘플부터 로그인(27.6초) 전까지 5개 샘플을 순번 공백 없이 수집하였다. 마지막 세션의 연속 수집 확인 구간에서는 11,559개 샘플을 순번 누락 없이 확인하였다. 세 부팅 세션의 최종 서버 원장은 4,335배치·13,003샘플이었고 중복·대기·격리는 모두 0건이었다.</p>
+<h3>4.7 Windows 프로그램 설치 검증</h3>
+<p>설치 스크립트와 셸을 PC-A에서 검증하였다(Table 21). 설치는 9단계를 6.1초에 마쳤고, 일반 사용자 토큰으로는 공개 상태 파일만 읽히고 상태 폴더·토큰·루트 폴더는 접근이 거부되었다. 업그레이드 설치 후에도 전송 대기 데이터와 machine_id가 유지되었으며, 제거 시 데이터 유지 옵션과 삭제 옵션이 각각 의도대로 동작하였다. WebView2 런타임이 없는 상황은 빈 런타임 폴더로 재현해 안내 화면을 확인하였다.</p>
+<div class="tb"><table><tr><th>Case</th><th>Result</th></tr>
+<tr><td>Install (9 steps)</td><td>OK in 6.1 s, service running</td></tr>
+<tr><td>Standard-user access</td><td>Status file only</td></tr>
+<tr><td>Server offline</td><td>Pending batch count shown</td></tr>
+<tr><td>Service stop / start</td><td>Status bar follows</td></tr>
+<tr><td>Upgrade</td><td>Pending data, machine_id kept</td></tr>
+<tr><td>Uninstall / -RemoveData</td><td>Data kept / removed</td></tr>
+<tr><td>Minimize</td><td>Initial check only; later window test failed (§4.9)</td></tr></table>
+<div class="tc">Table 21. Installer and shell tests</div></div>
+<h3>4.8 대규모 저장·조회 검증</h3>
+<p>목표 규모에서의 저장·조회 성능은 검토 중인 S4-03에서 합성 데이터로 측정하였다(Table 22). 개발 호스트(Ryzen 9 7900X)의 PostgreSQL 16에 PC 10대의 7일치에 해당하는 원시 데이터 72,576,000행을 SQL로 직접 적재했으며, 617.98초(평균 117,440행/초)가 걸렸다. 본체·TOAST는 11.30 GiB, 인덱스는 6.79 GiB를 차지하였다. 같은 호스트의 FastAPI TestClient로 PC별 API 조회 10개를 3초 간격으로 10회 실행한 결과 100개 요청이 모두 성공했고 개별 요청 p95는 204.49 ms였다. 이 수치는 네트워크·브라우저 렌더링·지속 쓰기를 포함하지 않는다. 만료 파티션 삭제는 읽기 잠금이 걸린 동안 제한 시간 5.010초에서 중단되었다가, 잠금 해제 후 1.087초에 제거되어 2.59 GiB를 회수하였다.</p>
+<div class="tb"><table><tr><th>Item</th><th>Result</th></tr>
+<tr><td>Raw rows loaded (direct SQL)</td><td>72,576,000 in 617.98 s</td></tr>
+<tr><td>Load rate</td><td>117,440 rows/s</td></tr>
+<tr><td>Storage (table / index)</td><td>11.30 / 6.79 GiB</td></tr>
+<tr><td>3 s local API query, 10 × 10</td><td>All passed, p95 204.49 ms</td></tr>
+<tr><td>Expired partition drop</td><td>1.087 s, 2.59 GiB freed</td></tr></table>
+<div class="tc">Table 22. Synthetic 7-day, 10-PC scale test</div></div>
+<h3>4.9 대시보드 갱신 장시간 검증</h3>
+<p>검토 중인 S4-06에서는 72시간 가상 스케줄러 실행으로 조회 타이머와 진행 작업이 각각 최대 1개만 존재하고 종료 후 0개가 됨을 확인하였다. Edge에서 가시성 이벤트를 주입한 재현 8개는 모두 통과하였다. 실제 WebView2 창에서는 8개 중 6개가 통과했으며, 최소화 중에도 문서가 visible로 남고 호스트 메시지가 도착하지 않아 수동 요청 취소와 자동 조회 중단·복원 항목이 실패하였다. 이 결함은 셸의 최소화 처리와 함께 수정한 뒤 실제 PC에서 72시간 측정을 다시 수행할 예정이다.</p>
+<h3>4.10 구현 현황</h3>
+<p>Fig. 5와 Table 23은 2026년 12월 2일 기준 43개 작업의 상태이다. Sprint 1의 10개 작업과 Sprint 2의 수집·버퍼·등록·조회·과거 차트·배포 검토 작업을 포함해 16개 작업이 main 브랜치에 병합되었다. Sprint 2~4의 15개 작업은 PR로 검토 중이며, 로컬 검사와 GitHub Actions 결과를 PR별로 구분해 기록하였다. 설치 패키지·사전 운영·통합 검증과 Sprint 5의 7개 작업 등 12개는 아직 시작하지 않았다.</p>
+<figure><img src="img_p9_1.png" alt="Fig. 5"><figcaption>Fig. 5. Task status by sprint as of December 2, 2026 (number of tasks)</figcaption></figure>
+<div class="tb"><table><tr><th>Sprint</th><th>Merged</th><th>In review</th><th>Not started</th></tr>
+<tr><td>S1</td><td>01, 02a, 02b, 03–09</td><td>–</td><td>–</td></tr>
+<tr><td>S2</td><td>01, 03, 04, 05, 08</td><td>02, 06, 07a, 07b</td><td>–</td></tr>
+<tr><td>S3</td><td>–</td><td>03, 04, 05, 06, 07, 08</td><td>01, 02, 09</td></tr>
+<tr><td>S4</td><td>07</td><td>02, 03, 05, 06, 08</td><td>01, 04</td></tr>
+<tr><td>S5</td><td>–</td><td>–</td><td>01–07</td></tr></table>
+<div class="tc">Table 23. Task status by sprint</div></div>
+<p>온도 예측은 기준 모델, 시간순 평가 파이프라인, 모델 버전·예측 저장 작업자, 실제값·예측값 비교 차트, 고정 모델의 48시간 재평가 도구까지 구현되었다. 그러나 부하 전환 시나리오에 따른 실제 PC 수집이 아직 충분하지 않아 실측 MAE와 학습 모델 채택 여부는 산출하지 않았다. 학습 모델이 채택 기준을 만족하지 못하면 현재값 유지 기준 모델로 출시한다.</p>
+<h3>4.11 서버 열 위험 조기 경보 시뮬레이션</h3>
+<p>60초 예측을 조기 경보에 적용할 수 있는지 확인하기 위해 학회 발표 논문[12]의 후속 검증으로 서버 열 시뮬레이션을 수행하였다. 2차 저항–열용량(RC) 열 모델과 폐루프 팬 제어를 적용해 4개 랙의 40개 노드를 10개 시드에서 각 24시간 모사하였다. 부하 급증, 공조 장애, 팬 성능 저하를 주입했고, 시간순 학습·검증·평가 경계에서 7분을 제외하였다. 평가 구간은 열 위험 사건 562건, 냉각 이상 385건, 유효 노출량 133.06 노드·일이었다.</p>
+<p>사건은 노드별 위험 기준 이상이 30초 이상 이어진 구간으로 정의하고, 시작 전 300초 이내의 경보를 탐지로 계수하였다. 노드·일당 오경보 1회 이하 조건에서 60초 예측 그래디언트 부스팅(M2)을 현재 온도 기준(B1)과 비교하였다(Table 24). 검증 구간에서 임계치를 정해 고정한 M2는 평가 구간에서 탐지율 93.6%, 오경보 0.95회/노드·일, 선행 시간 중앙값 83초를 기록하였다. 온도만 입력했을 때 탐지율은 71.9%였고, 전력 또는 부하를 추가하면 각각 92.5%, 89.5%였다. 냉각 이상은 부하를 반영한 잔차 기반 탐지에서 탐지율 35.8%, 지연 중앙값 496초였다.</p>
+<div class="tb"><table><tr><th>Method</th><th>Threshold</th><th>Detect.</th><th>FA/node-day</th><th>Lead</th><th>MAE</th></tr>
+<tr><td>B1 Current temp.</td><td>FA ≤ 1</td><td>41.1%</td><td>≤ 1</td><td>13 s</td><td>1.46 °C</td></tr>
+<tr><td>M2 Grad. boosting</td><td>FA ≤ 1</td><td>93.1%</td><td>≤ 1</td><td>79 s</td><td>1.26 °C</td></tr>
+<tr><td>M2 Grad. boosting</td><td>Fixed on valid.</td><td>93.6%</td><td>0.95</td><td>83 s</td><td>1.26 °C</td></tr></table>
+<div class="tc">Table 24. Early-warning performance in server thermal simulation (H = 60 s)</div></div>
+<p>이 결과는 시뮬레이션에서 산출하였다. 실제 서버 열 모델 보정은 수행하지 않았고, 보고된 선행 시간에는 통신·추론·운영 대응 지연이 포함되지 않는다. 또한 이 서버 모델은 PC용 릿지 회귀 모델과 다르며, PC에서의 성능을 대신하지 않는다.</p>
+<h3>4.12 결과 분석</h3>
+<p>검증 결과는 네 가지 사실을 보여준다. 첫째, 논리 센서 ID와 품질 상태를 이용한 수집 방식은 장비별 센서 차이를 흡수하면서 미지원 값을 0과 구분해 저장하였다. 둘째, 로컬 불변 배치와 서버 멱등 원장의 결합은 서버 중단과 강제 종료가 겹친 R1에서 관측 샘플을 중복 없이 복구하였다. 응답 유실과 재부팅은 별도 시나리오에서 검증하였고, 버퍼 상한 시험에서는 정책에 따라 제거한 범위를 기록하였다. 셋째, 서비스 계정과 폴더 권한을 최소화하면서도 보안 기능을 해제하지 않고 센서를 읽을 수 있음을 확인하였다. 넷째, 수신일 파티션과 집계를 사용한 저장 구조는 목표 규모의 7일 합성 데이터에서 로컬 API 조회 p95 204.49 ms를 기록하였다.</p>
+<p>한계도 분명하다. 실제 장비 검증은 Intel CPU·NVIDIA GPU 노트북 1대에 한정되어 있어 데스크톱, AMD 플랫폼, S3·최대 절전(S4) 환경은 확인하지 못했다. 장애 주입 시험은 참조 API로 수행하였고, 대규모 저장·조회 결과는 합성 데이터와 로컬 API 기반이므로 실제 다중 PC 운영에서 다시 측정해야 한다. 온도 예측의 실측 성능은 부하 전환 데이터 수집 이후 평가해야 하며, 서버 열 경보 결과는 시뮬레이션에 한정된다. WebView2 최소화 처리 결함도 수정이 필요하다.</p>
+
+<h2>Ⅴ. 결론</h2>
+<p>본 연구에서는 여러 Windows PC의 CPU·GPU 온도와 소비전력을 1초 단위로 수집하고 중앙 서버에서 저장·조회·예측하는 PC 텔레메트리 시스템을 설계·구현하였다. 수집 서비스는 하드웨어 센서를 15개 논리 센서로 표준화하고 미지원·결측·오류를 0과 구분해 보고하며, 로컬 SQLite 불변 배치와 서버 멱등 원장을 통해 장애 상황에서도 데이터 무결성을 유지하도록 설계하였다.</p>
+<p>실제 노트북 검증에서 FastAPI/PostgreSQL 경로 10분 수집 시 599개 샘플을 중복·누락 없이 저장하였고 샘플 간격 정시 비율 100%를 기록하였다. 참조 API를 사용한 서버 30분 중단과 강제 재시작 시험에서 장애 중 관측한 1,793개 샘플이 모두 수락되었고, 응답 유실 10회와 버퍼 상한 초과 상황에서도 중복 없이 처리되었다. 서비스는 재부팅 후 사용자 로그인 전부터 자동으로 수집을 재개하였으며, 합성 7일·10 PC 데이터에서 로컬 API 조회는 p95 204.49 ms를 기록하였다.</p>
+<p>또한 웹과 Windows 프로그램이 공유하는 대시보드에 실행 중 갱신 주기 변경, 오래된 응답 차단, 과거 이력 조회, 미지원 센서 표시를 구현하였다. 온도 예측은 기준 모델과 데이터 누출을 방지하는 시간순 평가 체계, 기준 모델 대비 채택 기준을 구축하였다. 별도의 서버 열 시뮬레이션에서 60초 예측 그래디언트 부스팅은 노드·일당 오경보 1회 이하 조건에서 열 위험 사건의 93.1%를 중앙값 79초 앞서 탐지하였다.</p>
+<p>향후에는 두 번째 이상의 실제 PC를 확보해 3대 이상 동시 수집과 72시간 연속 운영을 검증하고, 부하 전환 시나리오로 수집한 실측 데이터로 온도 모델을 평가해 채택 여부를 결정할 계획이다. 실제 서버에서 열 모델과 경보 성능도 검증한다. 전력 예측은 실제 센서 증거가 확보된 뒤 결정한다. 이후 검토 중인 접근 제어·예측 저장·운영 배포·백업 기능을 통합하여 v0.1.0-rc1과 정식 버전을 배포하고, 설치 파일·체크섬·지원 센서 표·평가 보고서를 함께 공개할 예정이다.</p>
+
+<h2>ACKNOWLEDGMENTS</h2>
+<p class="ack">본 논문은 동서대학교 첨단산업 인재양성 부트캠프 사업단의 지원을 받아 수행된 연구 결과물임.</p>
+
+<h2>REFERENCES</h2>
+<div class="refs">
+<p>[1] LibreHardwareMonitor Contributors, "LibreHardwareMonitor: Open-Source Hardware Monitoring Library," GitHub repository, https://github.com/LibreHardwareMonitor/LibreHardwareMonitor, 2026.</p>
+<p>[2] namazso, "PawnIO: Scriptable Kernel Driver," https://pawnio.eu, 2026.</p>
+<p>[3] R. Fielding, M. Nottingham, and J. Reschke, "HTTP Semantics," RFC 9110, Internet Engineering Task Force, 2022.</p>
+<p>[4] M. Kleppmann, Designing Data-Intensive Applications, O'Reilly Media, 2017.</p>
+<p>[5] SQLite Consortium, "Write-Ahead Logging," https://www.sqlite.org/wal.html, 2026.</p>
+<p>[6] R. J. Hyndman and G. Athanasopoulos, Forecasting: Principles and Practice, 3rd ed., OTexts, 2021.</p>
+<p>[7] C. Bergmeir and J. M. Benítez, "On the Use of Cross-Validation for Time Series Predictor Evaluation," Information Sciences, vol. 191, pp. 192-213, 2012.</p>
+<p>[8] S. Ramírez, "FastAPI Documentation," https://fastapi.tiangolo.com, 2026.</p>
+<p>[9] The PostgreSQL Global Development Group, "PostgreSQL 16 Documentation: Table Partitioning," https://www.postgresql.org/docs/16/ddl-partitioning.html, 2023.</p>
+<p>[10] Microsoft, "Create Windows Service using BackgroundService," .NET Documentation, https://learn.microsoft.com/dotnet/core/extensions/windows-service, 2026.</p>
+<p>[11] Microsoft, "Microsoft Edge WebView2 Documentation," https://learn.microsoft.com/microsoft-edge/webview2/, 2026.</p>
+<p>[12] 송우석, 김보민, 김은교, 남호수, 정도운, "엣지 텔레메트리와 머신러닝 기반 서버 열 위험 조기 경보 성능 평가," 한국융합신호처리학회 학술대회 논문집, pp. 113-116, 2026.</p>
+</div>
+</div>
+</body></html>
