@@ -427,3 +427,57 @@ test('delayed generation: chart links only the observation at target_at (input +
     assert.ok(html.includes('60.25 Cel'), 'target-time observation rendered')
   })
 })
+
+test('captured #34 prediction renders against the reported target, even when the input-based target differs', async () => {
+  // Captured from the #34 API at e83bd6d. See docs/s3-06-target-time-verification.md.
+  const prediction = {
+    target_at: '2026-12-08T15:43:37+00:00',
+    generated_at: '2026-12-08T15:42:37+00:00',
+    value: 42,
+    unit: 'C',
+    model_version: 'builtin:persistence:v1',
+    status: 'fallback',
+    reason: 'no_active_model',
+  }
+  const now = Date.parse('2026-12-08T15:43:45Z')
+  const scope: ForecastScope = { machineId: '11111111-1111-1111-1111-111111111111', sensorId: 'cpu/package/temp', unit: prediction.unit, hours: 1 }
+  const targetObservation = '2026-12-08T15:43:37Z'
+
+  await withServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    res.setHeader('Content-Type', 'application/json')
+    if (url.pathname === `/v1/machines/${scope.machineId}/predictions`) {
+      res.end(JSON.stringify({ items: [prediction], truncated: false }))
+      return
+    }
+    if (url.pathname !== `/v1/dashboard/machines/${scope.machineId}/sensors/${encodeURIComponent(scope.sensorId)}/history`) {
+      res.statusCode = 404
+      res.end()
+      return
+    }
+    res.end(JSON.stringify({
+      machineId: scope.machineId,
+      sensorId: scope.sensorId,
+      unit: scope.unit,
+      resolution: 'raw',
+      nextCursor: 'cursor-captured-target',
+      aggregationUpdatedAt: null,
+      aggregationPending: false,
+      points: [
+        { lastObservedAt: '2026-12-08T15:43:26Z', receivedAt: '2026-12-08T15:43:27Z', value: 99.75, quality: 'ok' },
+        { lastObservedAt: targetObservation, receivedAt: '2026-12-08T15:43:38Z', value: 41.25, quality: 'ok' },
+      ],
+    }))
+  }, async (baseUrl) => {
+    const data = await readForecastUpdate(fetch, baseUrl, scope, emptyForecast(scope), new AbortController().signal, now)
+    const comparisons = matchActuals(data.predictions, data.actuals, now)
+    assert.equal(comparisons.length, 1)
+    assert.equal(comparisons[0].actual?.observedAt, targetObservation)
+
+    const html = renderToStaticMarkup(React.createElement(Chart, {
+      data, busy: false, error: null, unsupported: false, label: 'CPU', unit: scope.unit, hours: scope.hours, onHoursChange: () => {}, now,
+    }))
+    const rows = html.match(/<tbody>(.*?)<\/tbody>/)?.[1]
+    assert.ok(rows?.includes('<td>42 C</td><td>41.25 C</td>'))
+  })
+})
