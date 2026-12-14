@@ -428,8 +428,8 @@ test('delayed generation: chart links only the observation at target_at (input +
   })
 })
 
-test('captured #34 prediction renders against the reported target, even when the input-based target differs', async () => {
-  // Captured from the #34 API at e83bd6d. See docs/s3-06-target-time-verification.md.
+test('replayed #34 prediction renders against the reported target, even when the input-based target differs', async () => {
+  // Transcribed from the documented API item for #34 e83bd6d in docs/s3-06-target-time-verification.md.
   const prediction = {
     target_at: '2026-12-08T15:43:37+00:00',
     generated_at: '2026-12-08T15:42:37+00:00',
@@ -479,5 +479,6 @@ test('captured #34 prediction renders against the reported target, even when the
     }))
     const rows = html.match(/<tbody>(.*?)<\/tbody>/)?.[1]
     assert.ok(rows?.includes('<td>42 C</td><td>41.25 C</td>'))
+    assert.equal(rows.includes('99.75'), false)
   })
 })
