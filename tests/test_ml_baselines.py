@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ml.evaluate_baselines import Observation, build_examples, chronological_boundaries, evaluate, read_input
+from ml.evaluate_baselines import Observation, build_examples, chronological_boundaries, evaluate, parse_utc, read_input
 
 
 class BaselinePipelineTests(unittest.TestCase):
@@ -15,6 +15,12 @@ class BaselinePipelineTests(unittest.TestCase):
             self.start + timedelta(seconds=second): Observation(float(second), "idle")
             for second in range(count)
         }
+
+    def test_utc_cadence_rejects_nonzero_fraction_below_microsecond_precision(self):
+        for stamp in ("2026-01-01T00:00:00.0000001Z", "2026-01-01T00:00:00,0000001+00:00"):
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "one-second cadence"):
+                parse_utc(stamp)
+        self.assertEqual(parse_utc("2026-01-01T00:00:00.0000000Z"), self.start)
 
     def test_examples_keep_input_and_prediction_inside_split(self):
         timeline = self.timeline(900)

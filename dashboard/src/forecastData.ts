@@ -129,7 +129,10 @@ export function predictionSegments(points: Prediction[]): Prediction[][] {
 }
 
 /** One scheduler slot, sequential HTTP reads, atomic cache commit by the caller. */
-export async function readForecastUpdate(fetcher: Fetcher, apiBase: string, scope: ForecastScope, cache: ForecastData, signal: AbortSignal, now: number): Promise<ForecastData> {
+export async function readForecastUpdate(
+  fetcher: Fetcher, apiBase: string, scope: ForecastScope, cache: ForecastData,
+  signal: AbortSignal, now: number, onActualCursorReset?: () => void,
+): Promise<ForecastData> {
   if (cache.scope !== scopeKey(scope) || ![1, 6].includes(scope.hours)) throw new QueryError('예측 조회 범위 오류', 422, 'INVALID_RESPONSE', false)
   const from = now - scope.hours * 3_600_000
   const end = now + 60_000
@@ -156,16 +159,30 @@ export async function readForecastUpdate(fetcher: Fetcher, apiBase: string, scop
   }
   // S3-05 appends immutable forecasts; overlap covers worker/request boundary races.
   const predictions = await read(cache.through === null ? from : Math.max(from, cache.through - 120_000), end)
-  const historyQuery = cache.actualCursor ? new URLSearchParams({ cursor: cache.actualCursor }) :
+  const fullHistoryQuery = () =>
     new URLSearchParams({ from: new Date(from).toISOString(), to: new Date(now).toISOString(), resolution: 'raw' })
+  const historyUrl = `${apiBase}/v1/dashboard/machines/${encodeURIComponent(scope.machineId)}/sensors/${encodeURIComponent(scope.sensorId)}/history`
+  let usedCursor = cache.actualCursor
   abort(signal)
-  const response = await fetcher(`${apiBase}/v1/dashboard/machines/${encodeURIComponent(scope.machineId)}/sensors/${encodeURIComponent(scope.sensorId)}/history?${historyQuery}`, { signal, credentials: 'include' })
+  const query = usedCursor ? new URLSearchParams({ cursor: usedCursor }) : fullHistoryQuery()
+  let response = await fetcher(`${historyUrl}?${query}`, { signal, credentials: 'include' })
+  abort(signal)
+  if (!response.ok && usedCursor && response.status === 422) {
+    const error = await responseError(response)
+    abort(signal)
+    if (error.code !== 'INVALID_HISTORY_CURSOR') throw error
+    usedCursor = null
+    onActualCursorReset?.()
+    abort(signal)
+    response = await fetcher(`${historyUrl}?${fullHistoryQuery()}`, { signal, credentials: 'include' })
+    abort(signal)
+  }
   if (!response.ok) throw await responseError(response)
   const actualUpdate = parseActuals(await response.json(), scope)
   abort(signal)
   const predictionMap = new Map(cache.predictions.map((point) => [predictionKey(point), point]))
   for (const point of predictions) predictionMap.set(predictionKey(point), point)
-  const actualMap = new Map(cache.actuals.map((point) => [observedTimestampKey(point.observedAt), point]))
+  const actualMap = new Map((usedCursor ? cache.actuals : []).map((point) => [observedTimestampKey(point.observedAt), point]))
   const batch = new Map<string, Actual>()
   for (const point of actualUpdate.actuals) {
     const key = observedTimestampKey(point.observedAt)

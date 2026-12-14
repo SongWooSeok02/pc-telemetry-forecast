@@ -19,9 +19,11 @@ const assets = await readdir(new URL('assets/', dist))
 const bundle = assets.find((name) => /^index-.*\.js$/.test(name))
 const bundleSha256 = createHash('sha256').update(await readFile(new URL('assets/' + bundle, dist))).digest('hex')
 const [hostExecutable, ...extraArgs] = process.argv.slice(2)
-assert.equal(extraArgs.length, 0, 'optional argument: --edge-window or path to PcTelemetry.Shell.exe')
+assert.equal(extraArgs.length, 0, 'optional argument: --edge-window, --s5-web, --s5-host-bridge, or path to PcTelemetry.Shell.exe')
 const nativeEdge = hostExecutable === '--edge-window'
-const nativeHost = Boolean(hostExecutable && !nativeEdge)
+const emulateHostBridge = hostExecutable === '--s5-host-bridge'
+const testForecastRecovery = emulateHostBridge || hostExecutable === '--s5-web'
+const nativeHost = Boolean(hostExecutable && !nativeEdge && !testForecastRecovery)
 let host
 let server
 let browser
@@ -85,6 +87,11 @@ try {
   let authChecks = 0
   let peakRequests = 0
   let cancelledRequests = 0
+  let expireForecastCursor = false
+  let expiredForecastRequests = 0
+  let forecastFullRequests = 0
+  const forecastTarget = Math.floor(seed / 1000) * 1000 - 120_000
+  const forecastTargets = [forecastTarget, forecastTarget + 10_000, forecastTarget + 20_000]
   const active = new Map()
   const overlaps = []
   const overlappedRequests = new Map()
@@ -120,7 +127,15 @@ try {
   }
   page.on('requestfinished', (request) => finish(request, 'finished'))
   page.on('requestfailed', (request) => finish(request, request.failure()?.errorText ?? 'failed'))
-  await page.addInitScript(({ emulate }) => {
+  await page.addInitScript(({ emulate, emulateHostBridge }) => {
+    if (emulateHostBridge) {
+      const webview = new EventTarget()
+      window.chrome ??= {}
+      window.chrome.webview = webview
+      window.fixtureVisibility = (visible) => webview.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'pc-telemetry:host-visibility', visible },
+      }))
+    }
     let hostVisible = null
     window.chrome?.webview?.addEventListener('message', ({ data }) => {
       if (data?.type === 'pc-telemetry:host-visibility' && typeof data.visible === 'boolean') {
@@ -141,7 +156,7 @@ try {
         document.dispatchEvent(new Event('visibilitychange'))
       }
     }
-  }, { emulate: !nativeHost && !nativeEdge })
+  }, { emulate: !nativeHost && !nativeEdge && !emulateHostBridge, emulateHostBridge })
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url())
     if (url.origin !== origin) return route.abort()
@@ -171,9 +186,30 @@ try {
           if (!delay) throw error
         })
       }
-      if (path.endsWith('/predictions')) return route.fulfill({ json: { items: [], truncated: false } })
+      if (path.endsWith('/predictions')) {
+        const from = Date.parse(url.searchParams.get('start'))
+        const to = Date.parse(url.searchParams.get('end'))
+        const items = testForecastRecovery ? forecastTargets.filter((target) => target >= from && target < to)
+          .map((target) => ({ target_at: iso(target), generated_at: iso(target - 60_000), value: baseValue + 5,
+            unit: '°C', model_version: 'fixture-temperature-v1', status: 'ok', reason: null })) : []
+        return route.fulfill({ json: { items, truncated: false } })
+      }
       if (path.endsWith('/history')) {
         const cursor = url.searchParams.get('cursor')
+        const duration = Date.parse(url.searchParams.get('to')) - Date.parse(url.searchParams.get('from'))
+        if (testForecastRecovery && (cursor === 'forecast-fixture' || duration === 3_600_000)) {
+          if (cursor && expireForecastCursor) {
+            expiredForecastRequests++
+            return route.fulfill({ status: 422, json: { error: { code: 'INVALID_HISTORY_CURSOR' } } })
+          }
+          if (!cursor) forecastFullRequests++
+          const points = cursor ? [] : [
+            { lastObservedAt: iso(forecastTarget), receivedAt: iso(seed), value: baseValue + (expireForecastCursor ? 2 : 1), quality: 'ok' },
+            { lastObservedAt: iso(forecastTargets[1]), receivedAt: iso(seed), value: null, quality: 'unsupported' },
+          ]
+          return route.fulfill({ json: { machineId: machine, sensorId, unit: '°C', resolution: 'raw', nextCursor: 'forecast-fixture',
+            aggregationPending: false, aggregationUpdatedAt: iso(seed), points } })
+        }
         const resolution = cursor ?? url.searchParams.get('resolution')
         if (cursor) incremental.add(machine)
         const points = cursor ? [] : Array.from({ length: 9 }, (_, index) => {
@@ -227,7 +263,8 @@ try {
       })
     return page.evaluate(() => window.fixtureVisibilitySnapshot())
   }
-  const visibilitySource = nativeHost ? 'native WebView2 window' : nativeEdge ? 'native Edge tab' : 'synthetic visibilitychange'
+  const visibilitySource = emulateHostBridge ? 'synthetic WebView2 host message' :
+    nativeHost ? 'native WebView2 window' : nativeEdge ? 'native Edge tab' : 'synthetic visibilitychange'
   const pickPeriod = (value) => period.evaluate((element, selection) => {
     element.value = selection
     element.dispatchEvent(new Event('change', { bubbles: true }))
@@ -268,6 +305,28 @@ try {
   await waitConnected()
   assert.equal(await period.inputValue(), 'manual')
   record('갱신 주기 변경과 저장 복원', { periods: ['3', '10', 'manual', '5'], zoomPoints, allPoints, scrollY, restored: 'manual' })
+
+  if (testForecastRecovery) {
+    const forecastDetails = page.locator('.forecast-details')
+    await forecastDetails.locator('summary').click()
+    const rows = forecastDetails.locator('tbody tr')
+    await rows.filter({ hasText: '41 °C' }).waitFor()
+    assert.equal(await rows.count(), 3)
+    const fullRequestsBefore = forecastFullRequests
+    expireForecastCursor = true
+    await click(refresh)
+    await rows.filter({ hasText: '42 °C' }).waitFor()
+    assert.equal(expiredForecastRequests, 1)
+    assert.equal(forecastFullRequests - fullRequestsBefore, 1)
+    assert.equal(await rows.filter({ hasText: 'fixture-temperature-v1' }).count(), 3)
+    assert.equal(await rows.filter({ hasText: '미지원 센서' }).count(), 1)
+    assert.equal(await rows.filter({ hasText: '실제값 결측' }).count(), 1)
+    expireForecastCursor = false
+    record('예측 실제값 커서 복구와 시각 매칭', { source: visibilitySource, pc: 'A', rangeHours: 1,
+      model: 'fixture-temperature-v1', matchedTarget: iso(forecastTarget), before: '41 °C', after: '42 °C',
+      invalidCursorRequests: expiredForecastRequests, fullReloads: forecastFullRequests - fullRequestsBefore,
+      unsupportedRows: 1, missingRows: 1 })
+  }
 
   const beforeSlow = currentRequests.length
   currentDelay = 6500
@@ -375,7 +434,8 @@ try {
 } finally {
   console.log(JSON.stringify({ beginUtc: begin, endUtc: new Date().toISOString(), browser: browser?.version(),
     node: process.version, platform: process.platform + '-' + process.arch, bundle, bundleSha256,
-    surface: nativeHost ? 'WebView2' : 'Edge', fixture: true, ...evidence?.(), results, executionError }, null, 2))
+    surface: emulateHostBridge ? 'Edge with WebView2 host bridge fixture' : nativeHost ? 'WebView2' : 'Edge',
+    fixture: true, ...evidence?.(), results, executionError }, null, 2))
   await browser?.close()
   host?.kill()
   server?.close()
