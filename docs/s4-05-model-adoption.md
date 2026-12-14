@@ -76,3 +76,10 @@ python -m ml.final_evaluation baseline-release --machine-id <PC_ID> --target cpu
 - 이전 s2-07b.3 소스로 만든 매니페스트가 거부되는지 `test_freeze_from_previous_baseline_pipeline_is_rejected`로 검사한다.
 - 세부 값은 [검증 기록](s4-05-validation.json)의 `freeze_rerun_s2_07b_4`에 있다.
 - 남은 일: #52를 닫기 전에 실제 창에서 조회 중단·복원을 확인한다.
+
+## S2-02 의존 조건 (2026-12-15)
+
+- S2-02(#31, 서비스 수명주기·자동 복구)는 머지 보류 상태다. 이 PR은 #31 코드를 쓰지 않는다.
+- 자동 테스트와 합성 재고정은 S2-02 없이 검증했다.
+- 실제 PC 48시간 평가와 운영 72시간 관측은 서비스 장시간 수집이 필요하다. #31 머지 뒤에 실행한다.
+- 실제 WebView2 창의 최소화·복원 확인은 S2-02와 무관하다. 수동 확인이 끝날 때까지 #52 완료 조건은 남는다.
