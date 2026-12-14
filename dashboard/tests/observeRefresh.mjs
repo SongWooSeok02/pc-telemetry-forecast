@@ -76,6 +76,30 @@ function installProbe() {
     return clearInterval(id)
   }
 
+  let hostVisible = null
+  let hostVisibilityEventCount = 0
+  let lastHostVisibilityUtc = null
+  const pendingVisibilityEvents = []
+  const recordVisibility = (source, visible) => {
+    const utc = new Date().toISOString()
+    if (source === 'host') {
+      hostVisible = visible
+      hostVisibilityEventCount++
+      lastHostVisibilityUtc = utc
+    }
+    if (pendingVisibilityEvents.length >= 20) pendingVisibilityEvents.shift()
+    pendingVisibilityEvents.push({ utc, source, visible })
+  }
+  document.addEventListener('visibilitychange', () => {
+    recordVisibility('document', document.visibilityState === 'visible')
+  })
+  window.chrome?.webview?.addEventListener('message', (event) => {
+    const message = event?.data
+    if (message && typeof message === 'object' && message.type === 'pc-telemetry:host-visibility' && typeof message.visible === 'boolean') {
+      recordVisibility('host', message.visible)
+    }
+  })
+
   let renderBatches = 0
   let lastRenderUtc = null
   const selector = '.machine-panel__meta, .history-svg, .forecast-panel'
@@ -89,6 +113,10 @@ function installProbe() {
   window.__pctRefreshObservation = () => ({
     documentStartedUtc: new Date(performance.timeOrigin).toISOString(),
     visibility: document.visibilityState,
+    hostVisible,
+    hostVisibilityEventCount,
+    lastHostVisibilityUtc,
+    visibilityEvents: pendingVisibilityEvents.splice(0, pendingVisibilityEvents.length),
     dashboardMounted: !!document.querySelector('.app-shell'),
     timeouts: pendingTimeouts.size,
     intervals: pendingIntervals.size,

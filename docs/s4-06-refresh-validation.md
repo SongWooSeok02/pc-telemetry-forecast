@@ -60,7 +60,8 @@ node dashboard/tests/refreshBrowser.mjs $shellExe
 - WebView2 최소화·복원 항목: 번들 SHA-256, 빌드 해시, WebView2 버전, 관측 구간(UTC), 호스트 가시성 이벤트, 최소화 중 수동 요청 취소, 복원 후 자동 조회 재개, 같은 관측 로그 여부.
 - 운영 72시간 항목: 번들 SHA-256, 빌드 해시, 관측 구간(UTC), 경과 시간, 웹·앱 결과.
 - 가상 실행이나 헤드리스 재현 결과는 이 항목에 넣지 않는다.
-- 측정 전 차단 사유: Windows 셸의 `pc-telemetry:host-visibility` 송신, 실제 데스크톱 조작, S4-04 운영 빌드와 스테이징 환경.
+- 관측 도구 보강(S2-02 없이 검증 가능한 범위): `dashboard/tests/observeRefresh.mjs`가 `pc-telemetry:host-visibility` 호스트 가시성 이벤트(`hostVisible`, `hostVisibilityEventCount`, `lastHostVisibilityUtc`, `visibilityEvents`)를 기존 `bundleSha256`·요청 취소(`data.cancelled`)·재개(`data.starts`/`data.finished`)와 같은 관측 로그에 기록하도록 보강했고, `observeRefresh.test.mjs`에서 실제 빌드 번들(`dist/assets/index-*.js`)을 대상으로 CDP 통합 테스트 3건을 통과시켰다.
+- 측정 전 차단 사유: Windows 셸의 `pc-telemetry:host-visibility` 송신(A 담당), 실제 데스크톱 조작, S2-02([PR #31](https://github.com/SongWooSeok02/pc-telemetry-forecast/pull/31), 머지 보류) 기반 Windows 서비스와 S4-04 운영 빌드·스테이징 환경.
 
 ## 운영 빌드 72시간 측정
 
@@ -78,7 +79,7 @@ node dashboard/tests/observeRefresh.mjs http://127.0.0.1:9222 https://test.examp
 node dashboard/tests/observeRefresh.mjs http://127.0.0.1:9223 https://test.example local-evidence/s4-06/webview-72h.jsonl
 ```
 
-각 명령을 독립 셸에서 실행하고 실제 테스트 origin과 로그 경로를 지정한다. 도구는 시작 시 측정 스크립트를 넣고 페이지를 한 번 다시 읽는다. 기본 259,200초·60초 간격이며 마지막 두 인수로 단기 점검 시간을 지정할 수 있다. 시작 레코드에는 관측 기간·간격·브라우저 런타임 버전과 함께 출시 빌드 대조용 비민감 번들 식별자(`bundle`, `bundleSha256`)가 기록되며, 표본 로그에는 UTC와 단조 경과, JS 힙/DOM/레이아웃, 문서 타이머의 현재·최대 수, 선택 패널 렌더 변경, 데이터와 인증의 요청/오류/취소/최대 동시 요청이 기록된다. 인증 값·본문·PC ID는 저장하지 않는다.
+각 명령을 독립 셸에서 실행하고 실제 테스트 origin과 로그 경로를 지정한다. 도구는 시작 시 측정 스크립트를 넣고 페이지를 한 번 다시 읽는다. 기본 259,200초·60초 간격이며 마지막 두 인수로 단기 점검 시간을 지정할 수 있다. 시작 레코드에는 관측 기간·간격·브라우저 런타임 버전과 함께 출시 빌드 대조용 비민감 번들 식별자(`bundle`, `bundleSha256`)가 기록되며, 표본 로그에는 UTC와 단조 경과, JS 힙/DOM/레이아웃, 문서 타이머의 현재·최대 수, 호스트·문서 가시성 상태와 전환 이벤트(`hostVisible`, `hostVisibilityEventCount`, `visibilityEvents`), 선택 패널 렌더 변경, 데이터와 인증의 요청/오류/취소/최대 동시 요청이 기록된다. 인증 값·본문·PC ID는 저장하지 않는다.
 
 타이머 측정에는 문서의 `setTimeout`·`setInterval`이 포함된다. 인증과 UI 타이머를 포함하므로 가상 검사에서 얻은 조회 타이머 최대 1개는 별도 기준으로 사용한다. 렌더 지표는 선택 패널의 DOM 변경과 마지막 변경 시각이다. 보호 요청의 최대 동시 수가 높아지면 실행 로그에서 PC 변경·취소 시각을 대조한다. 테스트 프로필을 실행한 호스트·브라우저·렌더러 PID의 `WorkingSet64`와 `PrivateMemorySize64`도 `Get-Process -Id`로 1분 간격에 별도로 기록한다. 사용자 조작과 오류 주입은 아래 형식으로 남긴다.
 

@@ -569,7 +569,8 @@
       "manualRequestCancelledOnMinimize": "PENDING",
       "automaticQueryResumedOnRestore": "PENDING",
       "sameObservationLog": "PENDING",
-      "blocker": "Windows 셸의 pc-telemetry:host-visibility 송신 구현과 실제 Windows 데스크톱 조작 필요"
+      "observerCapabilityVerifiedWithoutS202": "observeRefresh.mjs records bundleSha256, hostVisibilityEvents (pc-telemetry:host-visibility), data.cancelled, and resumed data requests in the same JSONL log (verified by observeRefresh.test.mjs against built dist bundle)",
+      "blocker": "Windows 셸의 pc-telemetry:host-visibility 송신 구현(A 담당), S2-02(PR #31, 머지 보류) 통합 및 실제 Windows 데스크톱 조작 필요"
     },
     "operational72h": {
       "status": "PENDING",
@@ -582,7 +583,7 @@
       "elapsedHours": "PENDING",
       "web": "PENDING",
       "app": "PENDING",
-      "blocker": "S4-04 운영 빌드·테스트 계정·실제 PC/API 필요"
+      "blocker": "S2-02(PR #31, 머지 보류) 기반 Windows 서비스, S4-04 운영 빌드·테스트 계정·실제 PC/API 필요"
     }
   }
 }
