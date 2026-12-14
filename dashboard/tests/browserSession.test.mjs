@@ -205,6 +205,9 @@ test('earlier same-scope expiry during a pending retry aborts the in-flight quer
     if (path === '/v1/user/session') return Promise.resolve(Response.json({ scope, expires_in_ms: serverExpiresIn }))
     const call = { path, at: now, scope: options.headers?.['X-Pct-Session'], signal: options.signal }
     fetches.push(call)
+    if (path === '/current' && call.scope === newScope) {
+      return Promise.resolve(Response.json({ items: [] }))
+    }
     if (path === '/current') return Promise.resolve(new Response(null, { status: 503 }))
     // /history stays in flight until its signal aborts.
     return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
@@ -252,11 +255,17 @@ test('earlier same-scope expiry during a pending retry aborts the in-flight quer
   const newSession = new BrowserSession(newScope, () => {})
   const newScheduler = new QueryScheduler(clock)
   newScheduler.setVisible(true)
-  newScheduler.register('current', async (signal) => { await newSession.request('/current-new', signal) })
-  await advanceTo(30_000)
+  newScheduler.register('current', async (signal) => {
+    const response = await newSession.request('/current', signal)
+    if (!response.ok) throw await responseError(response)
+  })
+  await settle(); await settle()
+  await advanceTo(initial.deadline + 5_000)
   assert.equal(oldCurrentRuns, 1)
-  assert.equal(fetches.filter((call) => call.path === '/current').length, 1)
+  assert.equal(fetches.filter((call) => call.path === '/current' && call.scope === scope).length, 1)
   assert.equal(fetches.filter((call) => call.at > 4_000 && call.scope === scope).length, 0)
-  assert.ok(fetches.some((call) => call.path === '/current-new' && call.scope === newScope))
+  const newCurrentCalls = fetches.filter((call) => call.path === '/current' && call.scope === newScope)
+  assert.deepEqual(newCurrentCalls.slice(0, 2).map((call) => call.at), [4_000, 9_000])
+  assert.ok(newCurrentCalls.some((call) => call.at > initial.deadline))
   newScheduler.dispose()
 })
