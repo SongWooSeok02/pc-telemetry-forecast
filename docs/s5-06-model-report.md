@@ -33,8 +33,8 @@
 |---|---|---|
 | 실측 MAE (°C, 전체·유휴·고부하·전환) | PENDING (real 48h eval) | [S4-05 실측 평가 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `final-report.json`의 `metrics` |
 | 실측 결측률 | PENDING (real 48h eval) | [S4-05 실측 평가 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `final-report.json`의 `diagnostics.missing_rate` |
-| 고정 모델 SHA-256 | PENDING (real 48h eval) | [S4-05 고정 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `freeze.json`의 `artifact_sha256` 및 수집 전 독립 확인 기록 |
-| 운영 배포 모델 버전 | PENDING (real 48h eval) | [S5-03 채택 기록 #52](https://github.com/SongWooSeok02/pc-telemetry-forecast/issues/52)에 연결할 운영 배포 기록에서 활성 모델의 `pipeline_version`과 배포 산출물 SHA-256 확인 |
+| 고정 모델 SHA-256 | PENDING (실측 수집 전 고정) | [S4-05 고정 절차](s4-05-model-adoption.md#실행과-제출)로 생성할 `freeze.json`의 `artifact_sha256` 및 수집 전 독립 확인 기록 |
+| 운영 배포 모델 버전 | PENDING (평가 후 배포 확인) | [S5-03 채택 기록 #52](https://github.com/SongWooSeok02/pc-telemetry-forecast/issues/52)에 연결할 운영 배포 기록에서 활성 모델의 `pipeline_version`과 배포 산출물 SHA-256 확인 |
 
 | 모델 | 전체 | 유휴 | 고부하 | 전환 | 결측률 | 전환 수 | 개선율 | 판정 |
 |---|---|---|---|---|---|---|---|---|
@@ -100,5 +100,8 @@
 ## S2-02 의존 조건 (2026-12-15)
 
 - S2-02(#31, 서비스 수명주기·자동 복구)는 머지 보류 상태다. 이 보고서와 합성 데모는 #31 없이 재현된다.
-- 실제 PC 48시간 평가의 MAE·결측률, 고정 모델 SHA-256, 운영 배포 모델 버전은 서비스 장시간 수집이 필요하다. #31 머지 뒤에 채운다.
+- 순서는 고정 → 실측 수집 → 평가 → 배포 확인이다.
+- 고정 모델 SHA-256(`freeze.json`)은 합의 일정과 후보 산출물을 정한 뒤, 실측 수집 전에 기록한다. #31과 무관하다.
+- #31에 걸리는 것은 Windows 서비스 복구를 포함한 실측 수집뿐이다. 실측 MAE·결측률은 이 수집 뒤에 채운다.
+- 운영 배포 모델 버전은 평가 뒤 별도 배포 기록에서 확인한다.
 - 그때까지 위 값은 대기로 두고 #53은 `Refs`로만 연결한다.
